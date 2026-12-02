@@ -1,4 +1,4 @@
-# CalcIDE 0.34
+# CalcIDE 0.35
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -22,6 +22,12 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 ![The shell](docs/shell.png) ![The editor](docs/editor.png)
 
 ![64 columns](docs/editor64.png) ![A program](docs/mandel.png)
+
+## New in 0.35: calcfetch and disk-image drives
+
+- **`calcfetch`:** a fastfetch-style system summary beside a calculator logo. It shows the OS, chip and clock, uptime, display, memory, disk, mounted drives, page file, battery, temperature and sound, followed by the colour palette.
+- **Disk images as drive letters:** `mount games.img D:` attaches a FAT image file from the SD card as drive D: (up to four drives, D: to Z:, optionally read-only). `cd D:`, `ls`, `cp`, `edit`, `run` and C programs all work on it. `mkimg FILE.img MB [LABEL]` makes a blank formatted image, `drives` lists everything, and `unmount D:` detaches one. Images can be nested, and an image that is in use can't be deleted.
+- **`--image card.img` on the PC build:** run CalcIDE with a disk image as its SD card, for example a `dd` dump of your real card.
 
 ## New in 0.34: tracker, sound shaping, WAV export, USB transfer
 
@@ -120,11 +126,11 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.34-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2 / Pico 2 W** (RP2350), stand-alone |
-| `calcide-0.34-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone |
-| `calcide-0.34-rp2350-sdboot.bin` | RP2350 app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.34-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.34.zip` | Everything above plus the full source and documentation |
+| `calcide-0.35-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2 / Pico 2 W** (RP2350), stand-alone |
+| `calcide-0.35-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone |
+| `calcide-0.35-rp2350-sdboot.bin` | RP2350 app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.35-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.35.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 

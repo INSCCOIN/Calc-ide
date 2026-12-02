@@ -2,7 +2,8 @@
  *
  * Paths are absolute ("/dir/file.c") once resolved; vfs_resolve() turns a
  * relative path into one using the shell's current directory. Firmware uses
- * FatFs on the SD card; the host build maps "/" onto a directory.
+ * FatFs on the SD card; the host build maps "/" onto a directory (or a
+ * card image with --image). "D:/..." paths are image drives (vfs_drive.c).
  */
 #ifndef VFS_H
 #define VFS_H
@@ -48,6 +49,16 @@ int    vfs_space(uint32_t *total_kb, uint32_t *free_kb);
 const char *vfs_fstype(void);
 int    vfs_label(char *buf, int n);
 const char *vfs_error(void);                /* text of the last failure */
+
+/* drive letters (src/vfs_drive.c): C: is the SD card; D: to Z: are FAT
+ * image files mounted with vfs_drive_mount(). Paths look like "D:/dir/f". */
+int    vfs_drive_mount(const char *img, char letter, int ro);  /* img: resolved */
+int    vfs_drive_unmount(char letter);
+int    vfs_drive_info(int i, char *letter, const char **img, int *ro);  /* i = 0.. */
+int    vfs_drive_count(void);
+int    vfs_drive_space(char letter, uint32_t *total_kb, uint32_t *free_kb, const char **type, char *label, int n);
+int    vfs_mkimage(const char *path, uint32_t mb, const char *label);
+extern int vfs_root_is_image;               /* host: the "SD card" is an image */
 
 /* path handling (common code, src/vfs_common.c) */
 extern char vfs_cwd[VFS_PATH];

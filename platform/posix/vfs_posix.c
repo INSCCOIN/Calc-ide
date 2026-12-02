@@ -1,5 +1,7 @@
 /* vfs_posix.c - the host build's "SD card": a directory (./sdroot by
  * default, or $CALCIDE_ROOT). */
+#define VFS_BACKEND
+#include "vfs_backend.h"
 #include "vfs.h"
 #include <stdio.h>
 #include <stdlib.h>

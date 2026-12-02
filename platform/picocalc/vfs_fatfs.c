@@ -1,4 +1,6 @@
 /* vfs_fatfs.c - the SD card through FatFs (FAT12/16/32 and exFAT, long names). */
+#define VFS_BACKEND
+#include "vfs_backend.h"
 #include "vfs.h"
 #include "ff.h"
 #include "picocalc.h"

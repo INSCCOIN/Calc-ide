@@ -304,6 +304,15 @@ static int c_df(int argc, char **argv)
     con_printf(" total %8u KB  (%u MB)\n", (unsigned)tot, (unsigned)(tot / 1024));
     con_printf(" used  %8u KB  %d%%\n", (unsigned)(tot - fr), tot ? (int)((uint64_t)(tot - fr) * 100 / tot) : 0);
     con_printf(" free  %8u KB  (%u MB)\n", (unsigned)fr, (unsigned)(fr / 1024));
+    {
+        int i;
+        for (i = 0; i < vfs_drive_count(); i++) {
+            char L;
+            const char *img, *type;
+            if (!vfs_drive_info(i, &L, &img, 0) || !vfs_drive_space(L, &tot, &fr, &type, 0, 0)) continue;
+            con_printf("%c: %s (%s)\n total %8u KB, free %u KB\n", L, vfs_basename(img), type, (unsigned)tot, (unsigned)fr);
+        }
+    }
     return 0;
 }
 
@@ -364,7 +373,11 @@ static int c_tree(int argc, char **argv)
     con_default_color();
     tree_walk(path, prefix, 0);
     con_printf("%u directories, %u files, %u KB\n", (unsigned)tree_dirs, (unsigned)tree_files, (unsigned)((tree_bytes + 1023) / 1024));
-    if (vfs_space(&tot, &fr)) con_printf("SD: %u KB used, %u KB free\n", (unsigned)(tot - fr), (unsigned)fr);
+    {
+        const char *type;
+        char L = path[1] == ':' ? path[0] : 'C';
+        if (vfs_drive_space(L, &tot, &fr, &type, 0, 0)) con_printf("%c: %u KB used, %u KB free\n", L, (unsigned)(tot - fr), (unsigned)fr);
+    }
     return 0;
 }
 
@@ -387,23 +400,194 @@ static int c_sd(int argc, char **argv)
     return 0;
 }
 
+static void list_drives(void)
+{
+    int i, any = 0;
+    char lab[24];
+    uint32_t tot, fr;
+    const char *type;
+    con_set_fg(14);
+    con_puts("drive  type    size      free      image / label\n");
+    con_default_color();
+    if (vfs_drive_space('C', &tot, &fr, &type, lab, sizeof lab))
+        con_printf("C:     %-6s %6u MB %6u MB  %s%s%s%s\n", type, (unsigned)(tot / 1024), (unsigned)(fr / 1024),
+                   vfs_root_is_image ? "card image" : "SD card", lab[0] && !strchr(lab, '/') ? " (" : "", strchr(lab, '/') ? "" : lab, lab[0] && !strchr(lab, '/') ? ")" : "");
+    else con_puts("C:     -       (no SD card)\n");
+    for (i = 0; i < vfs_drive_count(); i++) {
+        char L;
+        const char *img;
+        int ro;
+        if (!vfs_drive_info(i, &L, &img, &ro)) continue;
+        any = 1;
+        if (vfs_drive_space(L, &tot, &fr, &type, lab, sizeof lab)) {
+            if (tot < 4096) con_printf("%c:%s   %-6s %6u KB %6u KB  %s", L, ro ? "ro" : "  ", type, (unsigned)tot, (unsigned)fr, img);
+            else con_printf("%c:%s   %-6s %6u MB %6u MB  %s", L, ro ? "ro" : "  ", type, (unsigned)(tot / 1024), (unsigned)(fr / 1024), img);
+            con_printf(lab[0] ? " (%s)\n" : "\n", lab);
+        } else con_printf("%c:%s   ?      %s\n", L, ro ? "ro" : "  ", img);
+    }
+    if (!any) { con_set_fg(8); con_puts("no image drives - mount IMAGE.img D:\n"); con_default_color(); }
+}
+
+/* mount                       mount the SD card, then list the drives
+ * mount IMG D: [ro]           mount a FAT image file as drive D:
+ * mount --image IMG D: [ro]   the same */
 static int c_mount(int argc, char **argv)
 {
-    if (vfs_mounted()) { con_puts("already mounted\n"); return 0; }
-    if (!vfs_mount()) { err("mount", "no card, or not FAT/exFAT formatted", 0); return 1; }
-    strcpy(vfs_cwd, "/");
-    con_puts("SD card mounted\n");
-    if (conf_load()) con_puts("settings loaded from " CONF_PATH "\n");
+    const char *img = 0, *drive = 0;
+    int i, ro = 0;
+    for (i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--image") || !strcmp(a, "-i")) continue;
+        if (!strcasecmp(a, "ro") || !strcmp(a, "--ro") || !strcmp(a, "-r")) ro = 1;
+        else if (isalpha((unsigned char)a[0]) && (a[1] == ':' || !a[1]) && (!a[1] || !a[2]) && img) drive = a;
+        else if (!img) img = a;
+        else drive = a;
+    }
+    if (!img) {
+        if (!vfs_mounted()) {
+            if (!vfs_mount()) { err("mount", "no card, or not FAT/exFAT formatted", 0); return 1; }
+            strcpy(vfs_cwd, "/");
+            con_puts("SD card mounted\n");
+            if (conf_load()) con_puts("settings loaded from " CONF_PATH "\n");
+        }
+        list_drives();
+        return 0;
+    }
+    if (!need_sd("mount")) return 1;
+    {
+        char full[VFS_PATH];
+        int isdir = 0;
+        char L = 0;
+        if (!resolve("mount", img, full)) return 1;
+        if (!vfs_stat(full, &isdir, 0) || isdir) { err("mount", isdir ? "is a directory" : "no such image file", img); return 1; }
+        if (drive) L = (char)toupper((unsigned char)drive[0]);
+        else {
+            /* the first free letter from D: */
+            for (L = 'D'; L <= 'Z'; L++) {
+                char l2; int k, used = 0;
+                for (k = 0; k < vfs_drive_count(); k++) if (vfs_drive_info(k, &l2, 0, 0) && l2 == L) used = 1;
+                if (!used) break;
+            }
+        }
+        if (!vfs_drive_mount(full, L, ro)) { err("mount", vfs_error(), img); return 1; }
+        con_printf("%s mounted as %c:%s - try 'cd %c:' or 'ls %c:'\n", vfs_basename(full), L, ro ? " (read-only)" : "", L, L);
+    }
     return 0;
 }
 
 static int c_unmount(int argc, char **argv)
 {
+    if (argc > 1) {
+        const char *a = argv[1];
+        if (isalpha((unsigned char)a[0]) && (!a[1] || (a[1] == ':' && !a[2])) && toupper((unsigned char)a[0]) != 'C') {
+            if (!vfs_drive_unmount(a[0])) { err("unmount", vfs_error(), 0); return 1; }
+            con_printf("%c: unmounted\n", toupper((unsigned char)a[0]));
+            return 0;
+        }
+        if (toupper((unsigned char)a[0]) != 'C') { err("unmount", "use a drive letter, e.g. unmount D:", 0); return 1; }
+    }
     if (!vfs_mounted()) { con_puts("not mounted\n"); return 0; }
     vfs_sync();
     vfs_unmount();
     strcpy(vfs_cwd, "/");
     con_puts("SD card unmounted - safe to remove\n");
+    return 0;
+}
+
+static int c_drives(int argc, char **argv)
+{
+    list_drives();
+    return 0;
+}
+
+/* mkimg FILE.img MB [LABEL] */
+static int c_mkimg(int argc, char **argv)
+{
+    char full[VFS_PATH];
+    int mb;
+    if (argc < 3) { con_puts("usage: mkimg FILE.img MB [LABEL]   (a FAT image of 1-2047 MB)\n"); return 1; }
+    if (!need_sd("mkimg")) return 1;
+    if (!resolve("mkimg", argv[1], full)) return 1;
+    if (vfs_stat(full, 0, 0)) { err("mkimg", "already exists", argv[1]); return 1; }
+    mb = atoi(argv[2]);
+    con_printf("making a %d MB image...\n", mb);
+    con_flush();
+    if (!vfs_mkimage(full, (uint32_t)mb, argc > 3 ? argv[3] : 0)) { err("mkimg", vfs_error(), argv[1]); return 1; }
+    con_printf("%s: %d MB, formatted - mount it with 'mount %s D:'\n", full, mb, argv[1]);
+    return 0;
+}
+
+/* calcfetch: system information beside a logo, like fastfetch */
+static int c_calcfetch(int argc, char **argv)
+{
+    static const char *logo[] = {
+        " .---------.", " |  3.1416 |", " |---------|", " |[7][8][9]|", " |[4][5][6]|",
+        " |[1][2][3]|", " |[0][.][=]|", " '---------'", 0
+    };
+    char lines[16][64], val[64], lab[24];
+    const char *keys[16];
+    int n = 0, i, ncmd = 0, cols = con_cols(), w, ch = 0, pct;
+    uint32_t s = hal_millis() / 1000, tot, fr;
+    size_t rt = hal_ram_total(), rf = hal_ram_free();
+    const char *type;
+#define ROW(k, ...) do { if (n < 16) { keys[n] = k; snprintf(lines[n], sizeof lines[n], __VA_ARGS__); n++; } } while (0)
+    for (i = 0; cmds[i].name; i++) ncmd++;
+    ROW("", "calcide@picocalc");
+    ROW("", "----------------");
+    ROW("OS", "CalcIDE %s", CALCIDE_VERSION);
+    ROW("Host", "ClockworkPi PicoCalc");
+    ROW("CPU", "%s @ %d MHz", hal_chip(), hal_cpu_khz() / 1000);
+    if (s >= 86400) ROW("Uptime", "%ud %uh %um", (unsigned)(s / 86400), (unsigned)(s / 3600 % 24), (unsigned)(s / 60 % 60));
+    else if (s >= 3600) ROW("Uptime", "%uh %um", (unsigned)(s / 3600), (unsigned)(s / 60 % 60));
+    else ROW("Uptime", "%um %us", (unsigned)(s / 60), (unsigned)(s % 60));
+    ROW("Shell", "calcsh, %d cmds", ncmd);
+    ROW("Display", "%dx%d, %s font", con_cols(), con_rows(), g_conf.font ? "5x10" : "8x10");
+    ROW("Memory", "%u/%u KB (%u%%)", (unsigned)((rt - rf) / 1024), (unsigned)(rt / 1024), rt ? (unsigned)((rt - rf) * 100 / rt) : 0u);
+    if (vfs_drive_space('C', &tot, &fr, &type, lab, sizeof lab))
+        ROW("Disk", "%u/%u MB %s", (unsigned)((tot - fr) / 1024), (unsigned)(tot / 1024), type);
+    else ROW("Disk", "no SD card");
+    val[0] = 0;
+    for (i = 0; i < vfs_drive_count(); i++) {
+        char L; const char *img;
+        if (vfs_drive_info(i, &L, &img, 0)) { size_t l = strlen(val); snprintf(val + l, sizeof val - l, "%s%c: %s", l ? ", " : "", L, vfs_basename(img)); }
+    }
+    if (val[0]) ROW("Drives", "%s", val);
+    if (pf_available()) ROW("Pagefile", "%d/%d KB", (pf_total_pages() - 1 - pf_free_pages()) * 4, (pf_total_pages() - 1) * 4);
+    pct = hal_battery(&ch);
+    if (pct >= 0) ROW("Battery", "%d%%%s", pct, ch ? " (charging)" : "");
+    ROW("Temp", "%.1f C", hal_temp_c());
+    ROW("Sound", "%s, vol %d%%", g_conf.mute ? "muted" : "synth", g_conf.volume);
+#undef ROW
+    w = cols >= 40 ? 13 : 0;                 /* the logo beside the details */
+    for (i = 0; i < n || (w && logo[i] && i < 9); i++) {
+        if (w) {
+            con_set_fg(i < 3 ? 11 : i < 7 ? 14 : 11);
+            con_printf("%-13s", i < 8 && logo[i] ? logo[i] : "");
+        }
+        if (i < n) {
+            int room = cols - w - 1;
+            if (!keys[i][0]) {
+                con_set_fg(i == 0 ? 10 : 8);
+                con_printf("%.*s", room, lines[i]);
+            } else {
+                int kl = (int)strlen(keys[i]) + 2;
+                con_set_fg(10);
+                con_printf("%s: ", keys[i]);
+                con_default_color();
+                con_printf("%.*s", room - kl > 0 ? room - kl : 0, lines[i]);
+            }
+        }
+        con_default_color();
+        con_putc('\n');
+    }
+    /* the 16 colours */
+    for (i = 0; i < 16; i++) {
+        if (i == 0 || i == 8) { int k; for (k = 0; k < w; k++) con_putc(' '); }
+        con_set_color(i, i);
+        con_puts("   ");
+        if (i == 7 || i == 15) { con_default_color(); con_putc('\n'); }
+    }
+    con_default_color();
     return 0;
 }
 
@@ -994,10 +1178,18 @@ static int c_cp(int argc, char **argv)
 static int c_mv(int argc, char **argv)
 {
     char a[VFS_PATH], b[VFS_PATH], t[VFS_PATH];
+    int isdir = 0;
     if (!need_sd("mv")) return 1;
     if (argc < 3) { con_puts("usage: mv FROM TO\n"); return 1; }
     if (!resolve("mv", argv[1], a) || !resolve("mv", argv[2], b) || !target_path(a, b, t)) return 1;
-    if (!vfs_stat(a, 0, 0)) { err("mv", "not found", a); return 1; }
+    if (!vfs_stat(a, &isdir, 0)) { err("mv", "not found", a); return 1; }
+    /* across drives: copy, then delete (files only) */
+    if ((a[1] == ':') != (t[1] == ':') || (a[1] == ':' && a[0] != t[0])) {
+        if (isdir) { err("mv", "can't move a directory to another drive", a); return 1; }
+        if (!copy_file(a, t)) { err("mv", vfs_error(), t); return 1; }
+        if (!vfs_remove(a)) { err("mv", vfs_error(), a); return 1; }
+        return 0;
+    }
     if (!vfs_rename(a, t)) { err("mv", vfs_error(), t); return 1; }
     return 0;
 }
@@ -1483,9 +1675,12 @@ static const Cmd cmds[] = {
     {"tree", c_tree, "tree [DIR]", "directory tree with sizes and SD usage"},
     {"sd", c_sd, "sd", "SD card information"},
     {"sdcard", c_sd, "sdcard", "SD card information"},
-    {"mount", c_mount, "mount", "mount the SD card"},
-    {"unmount", c_unmount, "unmount", "unmount the SD card (safe removal)"},
-    {"umount", c_unmount, "umount", "same as unmount"},
+    {"mount", c_mount, "mount [IMAGE.img D: [ro]]", "mount the SD card, or a FAT image as a drive letter"},
+    {"unmount", c_unmount, "unmount [D:]", "unmount an image drive, or the SD card (safe removal)"},
+    {"umount", c_unmount, "umount [D:]", "same as unmount"},
+    {"drives", c_drives, "drives", "list the SD card and mounted image drives"},
+    {"mkimg", c_mkimg, "mkimg FILE.img MB [LABEL]", "create a blank FAT disk image"},
+    {"calcfetch", c_calcfetch, "calcfetch", "system information with a logo (like fastfetch)"},
     {"sync", c_sync, "sync", "flush file system buffers"},
     {"mem", c_mem, "mem", "free SRAM and the largest block"},
     {"free", c_mem, "free", "same as mem"},

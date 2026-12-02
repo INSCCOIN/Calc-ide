@@ -39,6 +39,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `mem`, `free` | Total SRAM, free heap, largest free block, and the memory programs will get. |
 | `uptime` | Time since boot. |
 | `version`, `ver` | CalcIDE and compiler version, chip and build date. |
+| `calcfetch` | System information beside a calculator logo, in the style of fastfetch: OS, chip and clock, uptime, display, memory, disk, mounted drives, page file, battery, temperature, sound, and the 16 colours. |
 | `temp` | The RP2350's (or RP2040's) internal temperature sensor, in °C and °F. |
 | `clock [MHZ]` | Show the CPU clock and the three clock settings. With a number, set the base clock (48–300 on RP2350, saved as `cpu_mhz`; 0 restores the chip's default). Hold Esc at power-on to skip a bad setting. |
 | `clock idle MHZ` | The clock at the prompt and in the editor (`cpu_mhz_idle`; 0 = the base clock). |
@@ -97,11 +98,15 @@ CPU clock: 150.000 MHz
 | `more FILE` | Print a file one screen at a time (any key: next page, q: stop). |
 | `touch FILE` | Create an empty file. |
 | `hex FILE` | Hex dump. |
-| `df` | Total, used and free space on the SD card. |
+| `df` | Total, used and free space on the SD card, and on each image drive. |
 | `tree [DIR]` | Directory tree with file sizes, the totals, and SD card usage. |
 | `sd`, `sdcard` | Card information: present, SDHC/SDSC, mounted, file system (FAT16/FAT32/exFAT), label, size, free. |
-| `mount` | Mount the card (after swapping cards) and reload `/CalcIDE.conf`. |
-| `unmount`, `umount` | Flush and unmount, so the card can be removed safely. |
+| `mount` | Mount the card (after swapping cards), reload `/CalcIDE.conf`, and list the drives. |
+| `mount IMAGE.img [D:] [ro]` | Mount a FAT disk image file as a drive letter (see *Disk images and drive letters* below). `mount --image IMAGE.img D:` also works. |
+| `unmount D:` | Unmount an image drive. |
+| `unmount`, `umount` | Unmount every image drive, then flush and unmount the card so it can be removed safely. |
+| `drives` | List C: (the SD card) and every mounted image drive with its type, size, free space, image file and label. |
+| `mkimg FILE.img MB [LABEL]` | Create a blank, formatted FAT image of 1–2047 MB (FAT12, FAT16 or FAT32 by size). |
 | `sync` | Flush file system buffers to the card. |
 
 ```
@@ -117,6 +122,36 @@ CPU clock: 150.000 MHz
     `-- life.c 1275
 1 directories, 1 files, 2 KB
 ```
+
+### Disk images and drive letters
+
+A disk image is a file holding a whole FAT file system: a dump of an SD card or USB stick, a floppy image, or one made with `mkimg`. `mount` attaches one as a drive letter, and from then on it works like a folder:
+
+```
+/> mkimg games.img 16 GAMES
+/games.img: 16 MB, formatted - mount it with 'mount games.img D:'
+/> mount games.img D:
+games.img mounted as D: - try 'cd D:' or 'ls D:'
+/> cp /calcide/examples/life.c D:/
+/> cd D:
+D:/> run life.c
+D:/> drives
+drive  type    size      free      image / label
+C:     FAT32   30436 MB  29811 MB  SD card
+D:     FAT16      16 MB     15 MB  /games.img (GAMES)
+D:/> unmount D:
+```
+
+- **C:** (or `/`, or `sd:`) is always the SD card; **D: to Z:** are images, up to four at once. Without a letter, `mount` takes the first free one from D:.
+- A path starting with `/` is on the SD card even when the current directory is on another drive, so programs and songs that use `/calcide/...` keep working. `D:name` is relative to the current directory when that is on D:, and to D:'s root otherwise.
+- Every command and program sees image drives: `ls`, `cp`, `edit`, `cc`, `run`, `play`, `tracker`, `xfer`, and `fopen()` in C.
+- `mv` between drives copies the file, then deletes the original.
+- `ro` mounts read-only, so nothing on the image can change.
+- An image can sit on another image (`mount D:/inner.img`). Unmount the inner drive first; CalcIDE refuses to unmount or delete an image while it is in use.
+- Images of a whole SD card with a partition table work too: the first FAT partition is used. Images can be up to 2 GB. The image file is not defragmented, so a fragmented image is slower but still works.
+- Drives are not remembered across a restart. To mount one at boot, add the command to `autoexec`, for example `set autoexec mount /games.img D:`.
+
+On the PC build, `calcide --image card.img` (or `CALCIDE_IMAGE=card.img`) uses a disk image as the SD card instead of a folder. A `dd` copy of a real PicoCalc card works, and so does an image made with `mkimg`. Changes are written straight into the image, and `fsck.vfat` stays clean.
 
 ## Programming
 

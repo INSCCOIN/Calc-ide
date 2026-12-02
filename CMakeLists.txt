@@ -51,6 +51,7 @@ add_executable(calcide
     src/lineedit.c
     src/config.c
     src/vfs_common.c
+    src/vfs_drive.c
     src/pf.c
     src/vm.c
     src/splash.c

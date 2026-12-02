@@ -3,28 +3,37 @@
 #include "diskio.h"
 #include "picocalc.h"
 
-DSTATUS disk_status(BYTE pdrv) { return (pdrv == 0 && sd_ready()) ? 0 : STA_NOINIT; }
+/* volumes 1-4 are image drives (src/vfs_drive.c) */
+DSTATUS img_disk_status(BYTE pdrv);
+DRESULT img_disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count);
+DRESULT img_disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count);
+DRESULT img_disk_ioctl(BYTE pdrv, BYTE cmd, void *buff);
+
+DSTATUS disk_status(BYTE pdrv) { if (pdrv) return img_disk_status(pdrv); return (pdrv == 0 && sd_ready()) ? 0 : STA_NOINIT; }
 
 DSTATUS disk_initialize(BYTE pdrv)
 {
-    if (pdrv != 0) return STA_NOINIT;
+    if (pdrv != 0) return img_disk_status(pdrv);
     return sd_init() ? 0 : STA_NOINIT;
 }
 
 DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)
 {
+    if (pdrv) return img_disk_read(pdrv, buff, sector, count);
     if (pdrv != 0 || !sd_ready()) return RES_NOTRDY;
     return sd_read_blocks((uint32_t)sector, buff, (int)count) ? RES_OK : RES_ERROR;
 }
 
 DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count)
 {
+    if (pdrv) return img_disk_write(pdrv, buff, sector, count);
     if (pdrv != 0 || !sd_ready()) return RES_NOTRDY;
     return sd_write_blocks((uint32_t)sector, buff, (int)count) ? RES_OK : RES_ERROR;
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
 {
+    if (pdrv) return img_disk_ioctl(pdrv, cmd, buff);
     if (pdrv != 0 || !sd_ready()) return RES_NOTRDY;
     switch (cmd) {
     case CTRL_SYNC: return sd_sync() ? RES_OK : RES_ERROR;

@@ -101,6 +101,10 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "xfer_test.py")], capture_output=True, timeout=120)
     report(r.returncode == 0, "xfer: USB file transfer round trip", (r.stdout + r.stderr).decode())
 
+    # image drives, nested images and --image
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "image_test.py")], capture_output=True, timeout=180)
+    report(r.returncode == 0, "image drives: mkimg, mount D:-Z:, --image, fsck clean", (r.stdout + r.stderr).decode()[-3000:])
+
     # every song's channels are the same length
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "songcheck.py")] +
                        sorted(glob.glob(os.path.join(ROOT, "songs", "*.song"))), capture_output=True)

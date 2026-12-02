@@ -2,27 +2,52 @@
 #include "vfs.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <ctype.h>
 
 char vfs_cwd[VFS_PATH] = "/";
 
-/* Join with the current directory and fold "." and ".." components. */
+/* Join with the current directory and fold "." and ".." components.
+ * "/x", "C:/x" and "sd:/x" are on the SD card; "D:/x" ... "Z:/x" are image
+ * drives, resolved to "D:/x". A relative path follows the current
+ * directory, whichever drive it is on. */
 int vfs_resolve(const char *in, char *out)
 {
     char tmp[VFS_PATH * 2];
     char *parts[48];
     int np = 0, i;
-    char *p, *s;
+    char drive = 0, *p, *s;
     if (!in) return 0;
-    if (strncmp(in, "sd:", 3) == 0 || strncmp(in, "SD:", 3) == 0) in += 3;
+    if (strncmp(in, "sd:", 3) == 0 || strncmp(in, "SD:", 3) == 0) {
+        in += 3;
+        if (in[0] != '/') { if (strlen(in) + 2 >= sizeof tmp) return 0; snprintf(tmp, sizeof tmp, "/%s", in); goto fold; }
+    }
+    else if (isalpha((unsigned char)in[0]) && in[1] == ':') {
+        drive = (char)toupper((unsigned char)in[0]);
+        if (drive == 'C') drive = 0;
+        in += 2;
+        if (in[0] != '/' && in[0] != '\\') {
+            /* "D:name": relative to the current directory if it is on D:,
+             * otherwise to D:'s root */
+            char cd = (vfs_cwd[1] == ':') ? vfs_cwd[0] : 0;
+            const char *base = cd == drive ? (cd ? vfs_cwd + 2 : vfs_cwd) : "/";
+            if (strlen(base) + strlen(in) + 2 >= sizeof tmp) return 0;
+            snprintf(tmp, sizeof tmp, "%s/%s", base, in);
+            goto fold;
+        }
+    }
     if (in[0] == '/' || in[0] == '\\') {
         if (strlen(in) >= sizeof tmp) return 0;
         strcpy(tmp, in);
     } else {
-        if (strlen(vfs_cwd) + strlen(in) + 2 >= sizeof tmp) return 0;
-        strcpy(tmp, vfs_cwd);
+        const char *base = vfs_cwd;
+        if (vfs_cwd[1] == ':') { drive = vfs_cwd[0]; base = vfs_cwd + 2; }
+        if (strlen(base) + strlen(in) + 2 >= sizeof tmp) return 0;
+        strcpy(tmp, base);
         strcat(tmp, "/");
         strcat(tmp, in);
     }
+fold:
     for (p = tmp; *p; p++) if (*p == '\\') *p = '/';
     s = tmp;
     while (*s) {
@@ -36,10 +61,10 @@ int vfs_resolve(const char *in, char *out)
         if (np >= 48) return 0;
         parts[np++] = p;
     }
-    out[0] = 0;
-    if (np == 0) { strcpy(out, "/"); return 1; }
     {
         size_t len = 0;
+        if (drive) { out[len++] = drive; out[len++] = ':'; }
+        if (np == 0) { out[len++] = '/'; out[len] = 0; return 1; }
         for (i = 0; i < np; i++) {
             size_t l = strlen(parts[i]);
             if (len + l + 2 > VFS_PATH) return 0;
