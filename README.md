@@ -29,6 +29,10 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 - **Disk images as drive letters:** `mount games.img D:` attaches a FAT image file from the SD card as drive D: (up to four drives, D: to Z:, optionally read-only). `cd D:`, `ls`, `cp`, `edit`, `run` and C programs all work on it. `mkimg FILE.img MB [LABEL]` makes a blank formatted image, `drives` lists everything, and `unmount D:` detaches one. Images can be nested, and an image that is in use can't be deleted.
 - **`--image card.img` on the PC build:** run CalcIDE with a disk image as its SD card, for example a `dd` dump of your real card.
 
+### Windows image editor
+
+`dist/calcimg.exe` is a Windows program that creates `.img` disk images from 32 MB to 2 GB, and lets you add, extract, rename and delete the files inside them. Mount the result with `mount card.img D:`. See [tools/calcimg/README.md](tools/calcimg/README.md).
+
 ## New in 0.34: tracker, sound shaping, WAV export, USB transfer
 
 - **`tracker FILE.song`:** a step editor for songs. Four channel columns, one row per sixteenth note. Type `a`–`g` for notes and `k s h o p t l y` for drums; an empty cell holds the note above it. Enter plays from the current bar, Ctrl+S saves an ordinary `.song` file, and Ctrl+W also renders a `.wav`. It opens any `.song` that fits the 1/16 grid, including the bundled ones. F1 lists every key.

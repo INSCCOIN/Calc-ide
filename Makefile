@@ -55,3 +55,12 @@ clean:
 	rm -rf $(B)
 
 .PHONY: all test clean
+
+# Windows image editor (cross-compiled with mingw-w64): make win
+WINCC ?= x86_64-w64-mingw32-gcc
+win: build-win/calcimg.exe
+build-win/calcimg.exe: tools/calcimg/calcimg.c tools/calcimg/ffconf.h lib/fatfs/ff.c lib/fatfs/option/ffunicode.c
+	mkdir -p build-win/inc
+	cp lib/fatfs/include/ff.h lib/fatfs/include/diskio.h tools/calcimg/ffconf.h build-win/inc/
+	$(WINCC) -O2 -s -municode -mwindows -Wall -Ibuild-win/inc -o $@ tools/calcimg/calcimg.c lib/fatfs/ff.c lib/fatfs/option/ffunicode.c -lcomctl32 -lshell32 -lole32 -lcomdlg32
+.PHONY: win

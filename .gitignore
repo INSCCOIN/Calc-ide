@@ -5,3 +5,4 @@ sdroot/
 pagefile.bin
 *.cbc
 __pycache__/
+build-win/
