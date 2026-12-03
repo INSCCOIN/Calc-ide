@@ -16,6 +16,9 @@
 #include "pico/cyw43_driver.h"
 #include "pico/lwip_nosys.h"
 #include "console.h"
+#include "hardware/exception.h"
+#include "hardware/structs/io_bank0.h"
+#include <stdarg.h>
 #include "pico/rand.h"
 #include "lwip/tcp.h"
 #include "lwip/udp.h"
@@ -50,10 +53,15 @@ static char joined[33];             /* the network we are on */
 #define LOCK()   cyw43_arch_lwip_begin()
 #define UNLOCK() cyw43_arch_lwip_end()
 
+static void catch_faults(void);
+static void clear_gpio_irqs(void);
+
 static int start(void)
 {
     if (started) return 1;
     if (start_failed) return 0;
+    catch_faults();
+    clear_gpio_irqs();
     if (cyw43_arch_init()) { start_failed = 1; return 0; }   /* -> NET_ERADIO */
     cyw43_arch_enable_sta_mode();
     started = 1;
@@ -607,6 +615,74 @@ int net_ping(uint32_t ip, int seq, int timeout_ms)
 
 uint32_t net_random(void) { return get_rand_32(); }
 
+/* ---- faults and panics -------------------------------------------- */
+
+/* The SDK reports a panic on USB serial and then stops; a PicoCalc user
+ * never sees it. Show it on the screen instead. */
+void __real_panic(const char *fmt, ...);
+void __attribute__((noreturn)) __wrap_panic(const char *fmt, ...)
+{
+    char msg[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt ? fmt : "(no message)", ap);
+    va_end(ap);
+    con_puts("\n!! PANIC: ");
+    con_puts(msg);
+    con_puts("\n!! Please photograph this screen, then restart.\n");
+    con_flush();
+    for (;;) __asm volatile("wfi");
+}
+
+static void hard_fault(void)
+{
+    uint32_t *sp;
+    char msg[120];
+    __asm volatile("mrs %0, msp" : "=r"(sp));
+    /* the handler is a C function, so the hardware frame sits above the
+     * few words the compiler pushed; report the stacked PC and LR we see */
+    snprintf(msg, sizeof(msg), "\n!! HARD FAULT  pc %08lx  lr %08lx  cfsr %08lx\n", (unsigned long)sp[8],
+             (unsigned long)sp[7], (unsigned long)*(volatile uint32_t *)0xE000ED28);
+    con_puts(msg);
+    con_puts("!! Please photograph this screen, then restart.\n");
+    con_flush();
+    for (;;) __asm volatile("wfi");
+}
+
+static void catch_faults(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    exception_set_exclusive_handler(HARDFAULT_EXCEPTION, hard_fault);
+}
+
+/* A boot loader can leave GPIO interrupts switched on for other pins.
+ * Once the radio driver turns on the GPIO interrupt, such a stale
+ * interrupt with no handler fires forever and the calculator freezes.
+ * Switch them all off and clear latched edges first; returns how many
+ * enable bits were set. */
+static void clear_gpio_irqs_count(int *count)
+{
+    int n = 0;
+    for (int i = 0; i < (int)(sizeof(io_bank0_hw->proc0_irq_ctrl.inte) / 4); i++) {
+        n += __builtin_popcount(io_bank0_hw->proc0_irq_ctrl.inte[i]);
+        n += __builtin_popcount(io_bank0_hw->proc1_irq_ctrl.inte[i]);
+        n += __builtin_popcount(io_bank0_hw->dormant_wake_irq_ctrl.inte[i]);
+        for (int c = 0; c < 3; c++) {          /* forced interrupts never stop */
+            n += __builtin_popcount(io_bank0_hw->irq_ctrl[c].intf[i]);
+            io_bank0_hw->irq_ctrl[c].intf[i] = 0;
+        }
+        io_bank0_hw->proc0_irq_ctrl.inte[i] = 0;
+        io_bank0_hw->proc1_irq_ctrl.inte[i] = 0;
+        io_bank0_hw->dormant_wake_irq_ctrl.inte[i] = 0;
+    }
+    for (int i = 0; i < (int)(sizeof(io_bank0_hw->intr) / 4); i++) io_bank0_hw->intr[i] = 0xffffffffu;
+    if (count) *count = n;
+}
+
+static void clear_gpio_irqs(void) { clear_gpio_irqs_count(NULL); }
+
 /* ---- wifi diag ------------------------------------------------------ */
 
 static volatile uint32_t storm_n;
@@ -628,6 +704,7 @@ void net_diag(void (*log)(const char *fmt, ...))
     uint8_t mac[6];
     uint32_t t0;
     int r, i, n;
+    catch_faults();
     log("clk_sys %u MHz, radio SPI divider %d (SPI %u MHz)", (unsigned)(clock_get_hz(clk_sys) / 1000000),
         CYW43_PIO_CLOCK_DIV_INT, (unsigned)(clock_get_hz(clk_sys) / 2000000 / CYW43_PIO_CLOCK_DIV_INT));
     log("pins: GP23 %d  GP24 %d  GP25 %d  GP29 %d   GP24 pulls: up %d down %d", gpio_get(23), gpio_get(24),
@@ -641,8 +718,19 @@ void net_diag(void (*log)(const char *fmt, ...))
         cyw43_arch_set_async_context(ctx);
         /* count GP24 interrupts: a storm here means the line reads high
          * while the radio is still off */
+        {
+            int stale;
+            uint32_t ints = 0;
+            for (i = 0; i < 6; i++) ints |= io_bank0_hw->proc0_irq_ctrl.ints[i];
+            clear_gpio_irqs_count(&stale);
+            log("GPIO irqs left on: %d (pending %08lx), now cleared; IO_IRQ_BANK0 handler %08lx", stale,
+                (unsigned long)ints, (unsigned long)(uintptr_t)irq_get_vtable_handler(IO_IRQ_BANK0));
+        }
         gpio_add_raw_irq_handler_with_order_priority(CYW43_PIN_WL_HOST_WAKE, storm_count, 0xff);
-        log("2/4 radio driver (turns on the GP24 interrupt)...");
+        log("2a pins and chip state (cyw43_init)...");
+        cyw43_init(&cyw43_state);
+        log("    ok, GP23 %d GP24 %d", gpio_get(23), gpio_get(24));
+        log("2b radio interrupt (turns on the GP24 interrupt)...");
         t0 = hal_millis();
         r = cyw43_driver_init(ctx);
         log("    %s after %u ms, GP24 interrupts so far: %u, GP24 now %d", r ? "ok" : "FAILED",
