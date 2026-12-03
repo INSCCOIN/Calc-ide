@@ -46,6 +46,15 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
+## New in 0.63
+
+| | |
+|:-:|:-:|
+| ![fm](fm.png)<br>`fm`: the two-pane file manager | ![cron edit](cron-edit.png)<br>`cron edit`: editing a job's schedule |
+| ![encrypt](encrypt.png)<br>`encrypt -b 512` and `decrypt -c` | ![notify](notify.png)<br>The `notify` package |
+| ![ha](ha.png)<br>`ha`: Home Assistant over MQTT | ![rss](rss.png)<br>`rss`: headlines from a feed |
+| ![rss item](rss-item.png)<br>`rss`: a headline's summary | |
+
 ## New in 0.62
 
 | | |

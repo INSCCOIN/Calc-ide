@@ -1,0 +1,6 @@
+# label | key | type | default | help
+Service | service | choice ntfy,webhook | ntfy | ntfy.sh app, or a webhook URL
+ntfy server | server | text | https://ntfy.sh | or your own ntfy server
+ntfy topic | topic | text | | pick a hard-to-guess name; subscribe to it in the ntfy app
+Webhook URL | webhook | text | | gets JSON {"text":..., "content":...} (Slack, Discord, ...)
+Token | token | secret | | optional: sent as Authorization: Bearer

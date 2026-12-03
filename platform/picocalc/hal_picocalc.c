@@ -15,6 +15,7 @@
 
 #include "pico/stdlib.h"
 #include "pico/bootrom.h"
+#include "hardware/structs/rosc.h"
 #include "hardware/clocks.h"
 #include "hardware/vreg.h"
 #include "hardware/watchdog.h"
@@ -43,7 +44,19 @@ static int esc_boot;                 /* Esc held at power-on: safe mode */
 uint32_t hal_millis(void) { return to_ms_since_boot(get_absolute_time()); }
 uint64_t hal_micros(void) { return to_us_since_boot(get_absolute_time()); }
 static int trial_on;                     /* the watchdog is counting a trial boot */
-volatile uint32_t hal_idle_ms;          /* time spent waiting (top's CPU use) */
+volatile uint32_t hal_idle_ms;
+
+/* the ring oscillator's random bit, mixed with the timer */
+uint32_t hal_random32(void)
+{
+    uint32_t v = 0;
+    int i;
+    for (i = 0; i < 32; i++) {
+        busy_wait_us_32(1);
+        v = (v << 1) ^ (rosc_hw->randombit & 1u) ^ (time_us_32() & 1u);
+    }
+    return v ^ (time_us_32() * 2654435761u);
+}          /* time spent waiting (top's CPU use) */
 
 void hal_sleep_ms(int ms)
 {

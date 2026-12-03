@@ -1,6 +1,6 @@
 # CalcIDE packages
 
-**Packages here:** blocks, bigclock, calc, convert, hexview, maze, mines, mqtt, notes, rpn, snake, theme-forest, theme-ocean, theme-sunset, timer, toolbox, weather, worldclock. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+**Packages here:** blocks, bigclock, calc, convert, ha, hexview, maze, mines, mqtt, notes, notify, rpn, rss, snake, theme-forest, theme-ocean, theme-sunset, timer, toolbox, weather, worldclock. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
 
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.

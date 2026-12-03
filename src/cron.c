@@ -12,6 +12,7 @@
 #include "vfs.h"
 #include "hal.h"
 #include "wallclock.h"
+#include "lineedit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,6 +178,163 @@ static void show_next(int32_t s)
     else con_printf("  in %dh%02dm", (int)(s / 3600), (int)(s / 60 % 60));
 }
 
+
+/* ------------------------------------------------------------------ */
+/* cron edit: the scheduled commands on one screen                     */
+/* ------------------------------------------------------------------ */
+
+static void ui_bar(int y, const char *text, int fg, int bg)
+{
+    con_gotoxy(0, y);
+    con_set_color(fg, bg);
+    con_printf(" %-*.*s", con_cols() - 2, con_cols() - 2, text);
+    con_set_color(7, 0);
+}
+
+/* asks for a line at the bottom; 1 if Enter */
+static int ui_ask(const char *label, char *buf, int cap)
+{
+    int r, rows = con_rows();
+    ui_bar(rows - 1, "Enter keeps it, Esc cancels", 0, 11);
+    con_gotoxy(0, rows - 3);
+    con_set_color(15, 0);
+    con_printf(" %-*.*s", con_cols() - 2, con_cols() - 2, label);
+    con_gotoxy(0, rows - 2);
+    con_printf("%*s", con_cols() - 1, "");
+    con_gotoxy(1, rows - 2);
+    con_set_color(14, 1);
+    con_cursor(1);
+    le_keep_text = 1;
+    r = le_readline(buf, cap, "", 0);
+    con_cursor(0);
+    con_set_color(7, 0);
+    return r >= 0;
+}
+
+/* edit job k (or a new one when k == njobs); 1 if it changed */
+static int ui_edit(int k, char *msg)
+{
+    char sched[24], cmd[sizeof jobs[0].cmd], line[160];
+    Job j;
+    if (k < njobs) { when(&jobs[k], sched, sizeof sched); snprintf(cmd, sizeof cmd, "%s", jobs[k].cmd); }
+    else { if (njobs >= CRON_MAX) { snprintf(msg, 60, "at most %d commands", CRON_MAX); return 0; }
+           snprintf(sched, sizeof sched, "every 1h"); cmd[0] = 0; }
+    if (!ui_ask("When: every N[s|m|h], or at HH:MM", sched, sizeof sched)) return 0;
+    if (!ui_ask("Command (a shell command or script)", cmd, sizeof cmd) || !cmd[0]) return 0;
+    snprintf(line, sizeof line, "%s %s", sched, cmd);
+    if (!parse(line, &j)) { snprintf(msg, 60, "not a schedule: %.40s", sched); return 0; }
+    j.next_ms = hal_millis() + (uint32_t)j.every * 1000u;
+    if (k < njobs) { j.runs = jobs[k].runs; j.last_rc = jobs[k].last_rc; jobs[k] = j; }
+    else jobs[njobs++] = j;
+    snprintf(msg, 60, save() ? "saved" : "could not save " CRON_FILE);
+    return 1;
+}
+
+static void ui_draw(int sel, const char *msg)
+{
+    int i, cols = con_cols(), rows = con_rows(), wide = cols >= 64;
+    char w[24], nx[16];
+    ui_bar(0, "CRON  scheduled commands", 0, 10);
+    con_gotoxy(0, 1);
+    con_clear_eol();
+    con_gotoxy(0, 2);
+    con_set_color(0, 7);
+    if (wide) con_printf(" %-2s %-10s %-8s %-5s %-*s", "#", "WHEN", "NEXT", "RUNS", cols - 32, "COMMAND");
+    else con_printf(" %-2s %-10s %-7s %-*s", "#", "WHEN", "NEXT", cols - 25, "COMMAND");
+    for (i = 0; i < rows - 7; i++) {
+        con_gotoxy(0, 3 + i);
+        con_set_color(7, 0);
+        if (i >= njobs) { con_clear_eol(); continue; }
+        {
+            int32_t n;
+            int on = i == sel;
+            when(&jobs[i], w, sizeof w);
+            cron_info(i, 0, 0, &n, 0, 0);
+            if (n < 0) snprintf(nx, sizeof nx, "no clock");
+            else if (n < 120) snprintf(nx, sizeof nx, "%ds", (int)n);
+            else if (n < 7200) snprintf(nx, sizeof nx, "%dm", (int)(n / 60));
+            else snprintf(nx, sizeof nx, "%dh%02dm", (int)(n / 3600), (int)(n / 60 % 60));
+            con_set_color(on ? 15 : 7, on ? 1 : 0);
+            con_printf(" %-2d %-10s ", i + 1, w);
+            con_set_color(on ? 14 : 8, on ? 1 : 0);
+            con_printf(wide ? "%-8s " : "%-7s ", nx);
+            if (wide) {
+                con_set_color(on ? 14 : (jobs[i].runs && jobs[i].last_rc ? 9 : 10), on ? 1 : 0);
+                con_printf("%-5d ", jobs[i].runs);
+            }
+            con_set_color(on ? 15 : 7, on ? 1 : 0);
+            con_printf("%-*.*s", cols - (wide ? 32 : 25), cols - (wide ? 32 : 25), jobs[i].cmd);
+            con_set_color(7, 0);
+        }
+    }
+    if (!njobs) { con_gotoxy(1, 4); con_set_color(8, 0); con_puts("No scheduled commands. A adds one."); }
+    con_set_color(8, 0);
+    con_gotoxy(0, rows - 3);
+    if (njobs && sel < njobs)
+        con_printf(" %-*.*s", cols - 2, cols - 2, jobs[sel].runs ? (jobs[sel].last_rc ? "last run: failed" : "last run: ok") : "not run yet");
+    else con_clear_eol();
+    con_gotoxy(0, rows - 2);
+    con_set_color(msg && *msg ? 11 : 8, 0);
+    con_printf(" %-*.*s", cols - 2, cols - 2, msg && *msg ? msg : "they run while the shell prompt waits");
+    ui_bar(rows - 1, wide ? "A add  Enter edit  D delete  R run now  Esc quit" : "A add Enter edit D del R run Esc", 0, 7);
+    con_default_color();
+    con_flush();
+}
+
+int cron_ui(void)
+{
+    int sel = 0, k, cur = con_cursor_on();
+    uint32_t last = 0;
+    char msg[64] = "";
+    if (!loaded) cron_load();
+    con_cursor(0);
+    con_clear();
+    for (;;) {
+        if (sel >= njobs) sel = njobs ? njobs - 1 : 0;
+        ui_draw(sel, msg);
+        msg[0] = 0;
+        last = hal_millis();
+        while ((k = con_inkey()) < 0) {
+            hal_sleep_ms(30);
+            if (hal_millis() - last >= 1000) { ui_draw(sel, msg); last = hal_millis(); }   /* the NEXT column */
+        }
+        if (k == KEY_ESC || k == 'q' || k == 'Q') break;
+        if (k == KEY_UP && sel > 0) sel--;
+        else if (k == KEY_DOWN && sel + 1 < njobs) sel++;
+        else if (k == 'a' || k == 'A' || k == KEY_INS) { if (ui_edit(njobs, msg)) sel = njobs - 1; con_clear(); }
+        else if ((k == '\n' || k == '\r' || k == 'e' || k == 'E') && njobs) { ui_edit(sel, msg); con_clear(); }
+        else if ((k == 'd' || k == 'D' || k == KEY_DEL) && njobs) {
+            ui_bar(con_rows() - 1, "Delete this command? (y/n)", 15, 4);
+            con_flush();
+            k = con_getkey();
+            if (k == 'y' || k == 'Y') {
+                memmove(&jobs[sel], &jobs[sel + 1], (size_t)(njobs - sel - 1) * sizeof jobs[0]);
+                njobs--;
+                snprintf(msg, sizeof msg, save() ? "deleted" : "could not save");
+            }
+        } else if ((k == 'r' || k == 'R') && njobs) {
+            char cmd[sizeof jobs[0].cmd];
+            snprintf(cmd, sizeof cmd, "%s", jobs[sel].cmd);
+            con_default_color();
+            con_clear();
+            con_cursor(1);
+            con_printf("[cron] %s\n", cmd);
+            jobs[sel].last_rc = shell_exec(cmd);
+            jobs[sel].runs++;
+            con_cursor(0);
+            con_default_color();
+            con_puts("\n-- press any key --");
+            con_getkey();
+            con_clear();
+            snprintf(msg, sizeof msg, jobs[sel].last_rc ? "it failed (result %d)" : "it ran fine", jobs[sel].last_rc);
+        }
+    }
+    con_cursor(cur);
+    con_default_color();
+    con_clear();
+    return 0;
+}
+
 int c_cron(int argc, char **argv)
 {
     int i;
@@ -201,7 +359,7 @@ int c_cron(int argc, char **argv)
             con_puts("\n");
             con_default_color();
         }
-        con_puts("They run while the prompt waits. cron remove N | cron run N\n");
+        con_puts("They run while the prompt waits. cron edit opens the editor.\n");
         return 0;
     }
     if (!strcmp(argv[1], "add") && argc >= 4) {
@@ -238,8 +396,9 @@ int c_cron(int argc, char **argv)
         jobs[k].runs++;
         return jobs[k].last_rc;
     }
+    if (!strcmp(argv[1], "edit") || !strcmp(argv[1], "ui")) return cron_ui();
     if (!strcmp(argv[1], "reload")) { cron_load(); con_printf("%d command%s\n", njobs, njobs == 1 ? "" : "s"); return 0; }
-    con_puts("usage: cron [list] | cron add every N[s|m|h] CMD | cron add at HH:MM CMD\n"
+    con_puts("usage: cron [list] | cron edit | cron add every N[s|m|h] CMD | cron add at HH:MM CMD\n"
              "       cron remove N | cron run N | cron reload\n"
              "  scheduled commands, in " CRON_FILE "\n");
     return 1;

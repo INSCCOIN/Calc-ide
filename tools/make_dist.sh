@@ -4,8 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=0.62
-NOTES="cron, top, make with project.txt, share between PicoCalcs, Ctrl+F2 screenshots, packages with scripts, settings pages and themes"
+V=0.63
+NOTES="cron edit (from top too), fm two-pane file manager, encrypt/decrypt up to 512-bit, notify, ha (Home Assistant over MQTT) and rss packages"
 mkdir -p dist
 build() {   # dir board sdboot
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCALCIDE_SDBOOT="$3" -DCMAKE_BUILD_TYPE=Release >/dev/null

@@ -42,7 +42,8 @@ uint32_t hal_millis(void);
 uint64_t hal_micros(void);
 uint32_t hal_host_time(void);           /* PC build: the PC's clock (UTC); device: 0 */
 void     hal_sleep_ms(int ms);
-extern volatile uint32_t hal_idle_ms;   /* ms spent in hal_sleep_ms: idle time, for top */
+extern volatile uint32_t hal_idle_ms;
+uint32_t hal_random32(void);            /* hardware noise (ring oscillator), for salts */   /* ms spent in hal_sleep_ms: idle time, for top */
 
 int  hal_key(void);                     /* -1 if nothing is waiting */
 /* drain the keyboard: 1 if a break key was pressed; other keys go to queue() */

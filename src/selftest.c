@@ -6,6 +6,7 @@
  *   selftest flash    also write and erase a page-file object (flash wear)
  */
 #include "selftest.h"
+#include "crypt.h"
 #include "console.h"
 #include "config.h"
 #include "hal.h"
@@ -178,6 +179,7 @@ static void t_sensors(void)
     result("temp", t > -20 && t < 95, d);
     snprintf(d, sizeof d, "%s at %d MHz", hal_chip(), hal_cpu_khz() / 1000);
     result("clock", hal_cpu_khz() > 10000, d);
+    result("crypto", crypt_selftest(), "SHA-256, HMAC and ChaCha20 test vectors");
 }
 
 static void t_display(void)

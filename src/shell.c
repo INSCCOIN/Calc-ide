@@ -12,6 +12,8 @@
 #include "top.h"
 #include "make.h"
 #include "share.h"
+#include "fm.h"
+#include "crypt.h"
 #include "console.h"
 #include "config.h"
 #include "vfs.h"
@@ -1794,10 +1796,13 @@ static const Cmd cmds[] = {
     {"unalias", c_unalias, "unalias NAME", "remove an alias"},
     {"settings", c_settings, "settings [PAGE]", "the settings app: display, editor, sound, Wi-Fi, clock..."},
     {"screenshot", c_screenshot, "screenshot", "save the screen in /files/screenshots (or press Ctrl+F2)"},
+    {"encrypt", c_encrypt, "encrypt FILE [-b 128|256|512]", "lock a file with a password: FILE.enc (ChaCha20)"},
+    {"decrypt", c_encrypt, "decrypt FILE.enc [-o OUT] [-c]", "unlock a file made by encrypt (-c shows it)"},
+    {"fm", c_fm, "fm [DIR] [DIR]", "two-pane file manager: copy, move, delete, rename, edit, run"},
     {"share", c_share, "share receive | share FILE [HOST]", "send a file to another PicoCalc on the same Wi-Fi"},
     {"make", c_make, "make [run|clean|new DIR]", "build the program listed in project.txt (several .c files)"},
     {"top", c_top, "top", "the task manager: CPU, memory, SD, battery, tasks and cron jobs"},
-    {"cron", c_cron, "cron [list|add|remove|run]", "scheduled commands: every 30m CMD, at 07:30 CMD"},
+    {"cron", c_cron, "cron [list|edit|add|remove|run]", "scheduled commands: every 30m CMD, at 07:30 CMD; cron edit opens the editor"},
     {"setting", c_setting, "setting PKG KEY [VALUE]", "read or change a package's setting (for scripts)"},
     {"lock", c_lock, "lock", "lock the PicoCalc until the PIN is typed (set it in settings system)"},
     {"set", c_set, "set [KEY VALUE] | set save|reload|defaults", "settings from the command line (or: settings)"},

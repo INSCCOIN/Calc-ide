@@ -167,8 +167,8 @@ static void draw(int sel, int cpu, const char *msg)
     con_set_color(0, 7);
     if (msg && *msg) con_printf(" %-*.*s", cols - 2, cols - 2, msg);
     else con_printf(" %-*.*s", cols - 2, cols - 2,
-                    sel >= 0 && sel < n && rows[sel].job >= 0 ? "Up/Down  R run  K remove  Esc quit"
-                                                              : "Up/Down choose  Esc quit");
+                    sel >= 0 && sel < n && rows[sel].job >= 0 ? "R run K remove C cron Esc quit"
+                                                              : "Up/Down choose  C cron  Esc quit");
     con_default_color();
     con_flush();
 }
@@ -196,6 +196,7 @@ int c_top(int argc, char **argv)
         k = con_inkey();
         if (k < 0) { hal_sleep_ms(30); continue; }
         if (k == KEY_ESC || k == 'q' || k == 'Q') break;
+        if (k == 'c' || k == 'C') { cron_ui(); con_clear(); last = 0; continue; }
         if (k == KEY_UP && sel > 0) sel--;
         else if (k == KEY_DOWN) sel++;
         else if (k == 'r' || k == 'R' || k == 'k' || k == 'K') {

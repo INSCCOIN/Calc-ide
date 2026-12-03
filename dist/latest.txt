@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 0.62
-notes cron, top, make with project.txt, share between PicoCalcs, Ctrl+F2 screenshots, packages with scripts, settings pages and themes
-file rp2350w calcide-0.62-rp2350w.bin 1018008 fa96e1aa163423a336c475e8d86a6214adb1c83bd5756c16c355d6f976a94266
-file rp2350 calcide-0.62-rp2350.bin 611088 651821c14a59ce92aa3bd81484f3178ccde839ff40e327e27bf2f825e4c38f4a
-file rp2040 calcide-0.62-rp2040.bin 625460 d0e921587881e46630e1aa1923adf14772642b29be24b3058cd7ab5dbf432704
-file rp2350w-sdboot calcide-0.62-rp2350w-sdboot.bin 1016760 253f27681ea3de978cdb14c602708449e44d5aeb5d42e6e77a1d5adc9fdd7622
-file rp2350-sdboot calcide-0.62-rp2350-sdboot.bin 609840 4405303b2304b14c2ef860e9b94931a534dcbb389c7053874cc1ffd03378ab7c
-file rp2040-sdboot calcide-0.62-rp2040-sdboot.bin 624180 53084e3767bd636e1a736e7f6185d5da5f6ae92cce8b7be8bae3516ecbda6204
+version 0.63
+notes cron edit (from top too), fm two-pane file manager, encrypt/decrypt up to 512-bit, notify, ha (Home Assistant over MQTT) and rss packages
+file rp2350w calcide-0.63-rp2350w.bin 1032464 e022f25c34e138f9a1a83b6978ee24b7259728fd9c40aa3571c8e102a4455955
+file rp2350 calcide-0.63-rp2350.bin 625552 e413fc7bd5b653bc0038ae0f79648aebd8a4bb43b8902fd6a67f56c2b4ca4b62
+file rp2040 calcide-0.63-rp2040.bin 640436 b22156e4fef676866e2077b721eff52cfdc4afba3b6ad3749dd2a1c96295d18a
+file rp2350w-sdboot calcide-0.63-rp2350w-sdboot.bin 1031232 60ad84e9320920bc54c13a6adf4002b17daf670fbdd466fe5eacdbefc2fb2827
+file rp2350-sdboot calcide-0.63-rp2350-sdboot.bin 624304 31d6c553fa5318d9da569bf57bda5cb5c6f42d64d3303e22b2acbf438441ca81
+file rp2040-sdboot calcide-0.63-rp2040-sdboot.bin 639156 93524eca31d168ee456da71f58333b8fd8088fa4c1c312dbef51508f7351f534

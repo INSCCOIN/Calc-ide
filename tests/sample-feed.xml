@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>PicoCalc News</title>
+<item><title>CalcIDE 0.63 adds a two-pane file manager</title><description><![CDATA[<p>The new <b>fm</b> command shows two folders side by side. Copy, move, rename and delete with one key, and quit into the folder you were in.</p>]]></description></item>
+<item><title>Encrypt files with a password, up to 512-bit</title><description>encrypt and decrypt use PBKDF2, ChaCha20 and an HMAC tag, and a PC script opens the same files.</description></item>
+<item><title>Phone alerts from cron with the notify package</title><description>Send yourself "backup done" through ntfy or a webhook.</description></item>
+<item><title>Switch the lights from the PicoCalc</title><description>The ha package talks to Home Assistant over MQTT.</description></item>
+<item><title>Edit scheduled commands in cron edit</title><description>Press C in top to open it.</description></item>
+<item><title>Ten tiny C games to type in this weekend</title><description>Snake, mines, a maze and more.</description></item>
+<item><title>How the Tiny-C VM fits in 520 KB of RAM</title><description>A look inside the compiler and VM.</description></item>
+</channel></rss>

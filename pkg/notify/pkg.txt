@@ -1,0 +1,3 @@
+version: 1.0
+desc: Phone notifications via ntfy or a webhook: notify "backup done" (Wi-Fi)
+run: notify.c

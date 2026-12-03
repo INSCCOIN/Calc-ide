@@ -53,11 +53,12 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `bye` | Say goodbye and power off. |
 | `settings [PAGE]` | The full-screen settings app. Pages: display, editor, colours, sound, system, screen, wireless, clock, packages. Up/Down pick, Left/Right or Enter change, Esc goes back. Changes are saved at once. |
 | `lock` | Lock the PicoCalc until the lock PIN is typed. Set the PIN in `settings system`, or with `set lock_pin PIN` (`set lock_pin off` removes it). |
-| `top` | The task manager: CPU use and its history, temperature, RAM, SD, page file and battery meters, and the tasks (shell, services, cron jobs). Up/Down choose; on a cron job `R` runs it and `K` removes it. Esc quits. |
+| `top` | The task manager: CPU use and its history, temperature, RAM, SD, page file and battery meters, and the tasks (shell, services, cron jobs). Up/Down choose; on a cron job `R` runs it and `K` removes it, `C` opens the cron editor. Esc quits. |
 | `cron` | List the scheduled commands, when each runs next, and how it went last time. |
 | `cron add every N[s\|m\|h] CMD` | Run CMD every N seconds (10 at least), minutes or hours. |
 | `cron add at HH:MM CMD` | Run CMD every day at that time (needs the clock: `date sync`). |
 | `cron remove N`, `cron run N`, `cron reload` | Remove job N, run it now, re-read `/bin/settings/cron.txt` after editing it. Jobs run while the shell prompt waits for a key. |
+| `cron edit` | The cron editor: Up/Down choose, `A` add, Enter edit, `D` delete, `R` run now, Esc quit. |
 | `screenshot` | Save the screen as `/files/screenshots/shot-NNNN.bmp`. **Ctrl+F2** does the same anywhere. Text only: pixel graphics are not in it. |
 | `bootsel` | Reboot into the RP2350/RP2040 USB bootloader to flash a new `.uf2`. |
 
@@ -101,6 +102,9 @@ CPU clock: 150.000 MHz
 | `dir [PATH]` | Long listing with sizes (same as `ls -l`). |
 | `cd [DIR]` | Change directory. With no argument, go to `home` from the settings. |
 | `pwd` | Print the current directory. |
+| `fm [DIR] [DIR]` | Two-pane file manager. Tab/Left/Right switch panes, Enter opens, `E` edit, `X` run, `C`/F5 copy, `M`/F6 move, `N`/F7 new folder, `R` rename, `D`/F8/Del delete. Esc quits into the active folder. |
+| `encrypt FILE [-b 128\|256\|512] [-o OUT]` | Encrypt with a password (PBKDF2-SHA256, ChaCha20, HMAC-SHA256) into `FILE.enc`. 512 is two 256-bit layers. |
+| `decrypt FILE.enc [-o OUT] [-c]` | Decrypt; a wrong password or a changed file is refused before anything is written. `-c` prints to the screen. On a PC: `tools/calcide_decrypt.py`. |
 | `mkdir [-p] DIR...`, `md` | Make directories; `-p` creates parents as needed. |
 | `rmdir DIR`, `rd` | Remove an empty directory. |
 | `rm [-r] PATH...`, `del` | Remove files; `-r` removes directories and everything in them. |

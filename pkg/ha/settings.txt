@@ -1,0 +1,7 @@
+# label | key | type | default | help
+Broker | host | text | homeassistant.local | the MQTT broker (Mosquitto add-on)
+Port | port | int 1..65535 | 1883 | 1883 is the usual port
+User | user | text | | a Home Assistant user for MQTT
+Password | pass | secret | | its password
+Payload on | on | text | ON | what the device expects for on
+Payload off | off | text | OFF | what the device expects for off

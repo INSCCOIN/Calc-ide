@@ -142,6 +142,16 @@ def scenes(base):
         ("net", "cls\nnet\n", {}),
         ("wifi", "cls\nwifi\nhelp wifi\n", {}),
         ("selftest", "cls\nselftest quick\n", {}),
+        ("cron-edit", "cron add every 30m mqtt pub home/calc alive\ncron add at 07:30 date sync\ncron add every 1h notify backup done\n"
+         "cron edit\n" + DOWN + "\r", {"CALCIDE_EOF_WAIT": "400"}),
+        ("fm", "fm /calcide/examples /calcide\n" + DOWN * 4 + "\t" + DOWN * 2, {"CALCIDE_EOF_WAIT": "400"}),
+        ("encrypt", "cls\necho my bank PIN is 2468 > /secret.txt\nencrypt /secret.txt -b 512\nhunter22\nhunter22\n"
+         "ls -l /secret*\ndecrypt /secret.txt.enc -c\nhunter22\n", {}),
+        ("notify", repo + "pkg install notify\ncls\nnotify\nhelp cron\n", {}),
+        ("ha", repo + "pkg install ha\nsetting ha host 127.0.0.1\nsetting ha port %d\nha\n" % MQTT_PORT + DOWN + "\r",
+         {"CALCIDE_EOF_WAIT": "1200"}),
+        ("rss", repo + "pkg install rss\nrss\n\r", {"CALCIDE_EOF_WAIT": "1500"}),
+        ("rss-item", repo + "pkg install rss\nrss\n\r\r", {"CALCIDE_EOF_WAIT": "1500"}),
     ]
 
 
@@ -217,12 +227,23 @@ def main():
     k.bind(("127.0.0.1", 0))
     MQTT_PORT = k.getsockname()[1]
     k.close()
-    Broker(MQTT_PORT)
+    broker = Broker(MQTT_PORT)
+    for t, v in (("home/desk_lamp/state", b"ON"), ("home/kitchen/state", b"OFF"), ("home/porch/state", b"OFF"),
+                 ("zigbee2mqtt/bedroom", b'{"state":"ON","brightness":120}')):
+        broker.retained[t] = v
     work = tempfile.mkdtemp(prefix="calcide-shots-")
     try:
         master = os.path.join(work, "master")
         os.makedirs(master)
         prepare(master)
+        st = os.path.join(master, "bin", "settings")
+        os.makedirs(st, exist_ok=True)
+        open(os.path.join(st, "rss.txt"), "w").write("PicoCalc News | %s/tests/sample-feed.xml\nBBC News | https://feeds.bbci.co.uk/news/rss.xml\n"
+                                                    "Hacker News | https://hnrss.org/frontpage\n" % base)
+        open(os.path.join(st, "ha-devices.txt"), "w").write(
+            "Desk lamp | home/desk_lamp/set | home/desk_lamp/state\nKitchen | home/kitchen/set | home/kitchen/state\n"
+            "Porch light | home/porch/set | home/porch/state\nBedroom | zigbee2mqtt/bedroom/set | zigbee2mqtt/bedroom\n"
+            "Fan | home/fan/set\n")
         for name, keys, env in scenes(base):
             if want and name not in want:
                 continue

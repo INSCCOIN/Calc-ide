@@ -25,6 +25,12 @@ desc: Unit converter: convert 5 km mi, convert 72 f c, convert list
 files: convert.c
 run: convert.c
 
+name: ha
+version: 1.0
+desc: Home Assistant over MQTT: switch lights from the PicoCalc (Wi-Fi)
+files: ha.c settings.txt
+run: ha.c
+
 name: hexview
 version: 1.0
 desc: Look inside any file in hex: hexview FILE
@@ -55,11 +61,23 @@ desc: Quick notes with dates: notes, notes add TEXT, notes find WORD
 files: notes.c
 run: notes.c
 
+name: notify
+version: 1.0
+desc: Phone notifications via ntfy or a webhook: notify "backup done" (Wi-Fi)
+files: notify.c settings.txt
+run: notify.c
+
 name: rpn
 version: 1.0
 desc: A reverse Polish notation calculator
 files: rpn.c
 run: rpn.c
+
+name: rss
+version: 1.0
+desc: RSS/Atom reader: headlines from a few feeds (Wi-Fi)
+files: rss.c settings.txt
+run: rss.c
 
 name: snake
 version: 1.0

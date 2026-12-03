@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""0.6, 0.61 and 0.62 on the PC build: shell pipes, redirection and scripts, the settings
+"""0.6, 0.61, 0.62 and 0.63 on the PC build: shell pipes, redirection and scripts, the settings
 move to /bin/settings, update rollback (trial starts), and the mqtt
 package against a tiny local broker."""
+import http.server
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -275,6 +277,94 @@ def test_062(work):
           and not os.path.exists(os.path.join(sd, "bin", "themes", "ocean.theme")))
 
 
+class Hook(http.server.BaseHTTPRequestHandler):
+    got = []
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        Hook.got.append((self.path, dict(self.headers), self.rfile.read(n).decode()))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *a):
+        pass
+
+
+RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>Test</title>
+<item><title>First &amp; best headline</title><description><![CDATA[<p>The <b>first</b> story.</p>]]></description></item>
+<item><title>Second headline</title><description>Plain &lt;i&gt;text&lt;/i&gt; summary</description></item>
+</channel></rss>
+"""
+
+
+def test_063(work):
+    """0.63: cron edit, fm, encrypt/decrypt, notify, ha and rss packages"""
+    sd = os.path.join(work, "sd-063")
+    os.makedirs(sd)
+    run(sd, "cron add every 1h echo old\n")
+    g = grid_run(sd, "cron edit\n\r\x15every 2h\r\x15echo new\r\x1b", {"CALCIDE_EOF_WAIT": "400"})
+    cron = open(os.path.join(sd, "bin", "settings", "cron.txt")).read()
+    check("cron edit: change a job from the list", "every 2h echo new" in cron, (cron, g[-600:]))
+
+    os.makedirs(os.path.join(sd, "a", "sub"))
+    os.makedirs(os.path.join(sd, "b"))
+    open(os.path.join(sd, "a", "sub", "x.txt"), "w").write("hello fm\n")
+    g = grid_run(sd, "fm /a /b\n" + "\x1b[B" * 3 + "c", {"CALCIDE_EOF_WAIT": "400"})
+    check("fm: two panes, copy a folder", os.path.exists(os.path.join(sd, "b", "sub", "x.txt")) and "/a" in g and "/b" in g,
+          (os.listdir(os.path.join(sd, "b")), g[-900:]))
+
+    open(os.path.join(sd, "secret.txt"), "w").write("top secret 12345\n" * 20)
+    out = run(sd, "encrypt secret.txt -b 512\npw1234\npw1234\ndecrypt secret.txt.enc -o back.txt\nbadpass\n"
+                  "decrypt secret.txt.enc -o back.txt\npw1234\n")
+    back = os.path.join(sd, "back.txt")
+    check("encrypt/decrypt: 512-bit round trip, wrong password refused",
+          os.path.exists(back) and open(back).read() == "top secret 12345\n" * 20 and "wrong password" in out.lower(), out[-600:])
+    import calcide_decrypt
+    try:
+        dec = calcide_decrypt.decrypt(open(os.path.join(sd, "secret.txt.enc"), "rb").read(), "pw1234")
+    except Exception as e:  # noqa: BLE001
+        dec = repr(e).encode()
+    check("encrypt: tools/calcide_decrypt.py reads it", dec == b"top secret 12345\n" * 20, dec[:100])
+
+    www = os.path.join(work, "www-063")
+    shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))
+    open(os.path.join(www, "feed.xml"), "w").write(RSS)
+    port = free_port()
+    serve(www, port)
+    hport = free_port()
+    hs = http.server.ThreadingHTTPServer(("127.0.0.1", hport), Hook)
+    threading.Thread(target=hs.serve_forever, daemon=True).start()
+    bport = free_port()
+    broker = Broker(bport)
+    broker.retained["home/lamp/state"] = b"ON"
+    sd = os.path.join(work, "sd-063pkg")
+    os.makedirs(sd)
+    out = run(sd, f"net set pkg_repo http://127.0.0.1:{port}/pkg\npkg install notify ha rss\n"
+                  f"setting notify server http://127.0.0.1:{hport}\nsetting notify topic calc\n"
+                  "notify -t Backup backup done\n"
+                  f"setting notify service webhook\nsetting notify webhook http://127.0.0.1:{hport}/hook\nnotify test\n"
+                  f"setting ha host 127.0.0.1\nsetting ha port {bport}\n", timeout=120)
+    open(os.path.join(sd, "bin", "settings", "ha-devices.txt"), "w").write(
+        "Lamp | home/lamp/set | home/lamp/state\nFan | home/fan/set\n")
+    out += run(sd, f"ha list\nha toggle lamp\nha on fan\nrss http://127.0.0.1:{port}/feed.xml\n", timeout=60)
+    check("notify: ntfy POST with a title", any(p == "/calc" and h.get("Title") == "Backup" and b == "backup done"
+                                                for p, h, b in Hook.got), (Hook.got, out[-900:]))
+    check("notify: webhook JSON", any(p == "/hook" and '"text":"Test message' in b for p, h, b in Hook.got), Hook.got)
+    for _ in range(20):
+        if len(broker.log) >= 2:
+            break
+        time.sleep(0.1)
+    pubs = [(t, p) for _, _, t, p in broker.log]
+    check("ha: list shows the state, toggle and on publish", "Lamp" in out and " on" in out
+          and ("home/lamp/set", "OFF") in pubs and ("home/fan/set", "ON") in pubs, (pubs, out[-900:]))
+    check("rss: headlines, entities decoded", "- First & best headline" in out and "- Second headline" in out, out[-600:])
+    g = grid_run(sd, "rss\n", {"CALCIDE_EOF_WAIT": "300"})
+    check("rss: the feed list", "RSS feeds" in g and "BBC News" in g, g[-600:])
+    hs.shutdown()
+
+
 def main():
     work = tempfile.mkdtemp(prefix="calcide-v06-")
     try:
@@ -284,6 +374,7 @@ def main():
         test_packages(work)
         test_061(work)
         test_062(work)
+        test_063(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("%d failed" % len(fails) if fails else "all passed")

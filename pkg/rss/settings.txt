@@ -1,0 +1,3 @@
+# label | key | type | default | help
+Download size | max | int 4..48 | 24 | KB read from each feed
+Headlines | count | int 5..40 | 20 | the most headlines shown per feed

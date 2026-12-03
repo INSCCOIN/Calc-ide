@@ -165,6 +165,13 @@ int hal_fw_install(const char *path, char *err, int errlen)
 }
 
 volatile uint32_t hal_idle_ms;
+uint32_t hal_random32(void)
+{
+    uint32_t v = 0;
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) { if (fread(&v, sizeof v, 1, f) != 1) v = 0; fclose(f); }
+    return v ^ (uint32_t)now_us();
+}
 void hal_sleep_ms(int ms) { if (ms > 0) { usleep((useconds_t)ms * 1000u); hal_idle_ms += (uint32_t)ms; } }
 
 /* ------------------------------------------------------------------ */
