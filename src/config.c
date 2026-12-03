@@ -5,6 +5,7 @@
  * the shell (color, width, font, cursor, mute, alias, set ...). Unknown keys
  * are ignored so a newer file still boots an older firmware.
  */
+#include <stdint.h>
 #include "config.h"
 #include "vfs.h"
 #include "console.h"
@@ -100,6 +101,11 @@ void conf_defaults(void)
     g_conf.auto_close = 1;
     g_conf.max_files = 4;
     g_conf.history_save = 1;
+    g_conf.click_hz = 2000;
+    g_conf.click_ms = 2;
+    g_conf.repeat_delay = 500;
+    g_conf.repeat_rate = 12;
+    strcpy(g_conf.script_path, "/bin");
     g_conf.splash_image[0] = 0;
     strcpy(g_conf.prompt, "$p> ");
     strcpy(g_conf.home, "/");
@@ -153,6 +159,10 @@ static IntKey ikeys[] = {
     {"auto_close", &g_conf.auto_close, 0, 1, 0},
     {"max_files", &g_conf.max_files, 1, 8, 0},
     {"history_save", &g_conf.history_save, 0, 1, 0},
+    {"key_click_hz", &g_conf.click_hz, 200, 8000, 0},
+    {"key_click_ms", &g_conf.click_ms, 1, 20, 0},
+    {"key_repeat_delay", &g_conf.repeat_delay, 0, 2000, 0},
+    {"key_repeat_rate", &g_conf.repeat_rate, 1, 40, 0},
     {0, 0, 0, 0, 0}
 };
 
@@ -161,6 +171,28 @@ static int parse_bool(const char *v, int *out)
     if (!strcasecmp(v, "on") || !strcasecmp(v, "yes") || !strcasecmp(v, "true")) { *out = 1; return 1; }
     if (!strcasecmp(v, "off") || !strcasecmp(v, "no") || !strcasecmp(v, "false")) { *out = 0; return 1; }
     return 0;
+}
+
+/* the lock PIN is kept as a hash, so the file does not show it */
+static void pin_hash(const char *pin, char *out)
+{
+    uint32_t h = 2166136261u;
+    int round;
+    const char *p;
+    for (round = 0; round < 2000; round++) {
+        for (p = "calcide-lock:"; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+        for (p = pin; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+        h ^= h >> 15;
+    }
+    snprintf(out, 12, "%08lx", (unsigned long)h);
+}
+
+int conf_pin_ok(const char *pin)
+{
+    char h[12];
+    if (!g_conf.lock_hash[0]) return 1;
+    pin_hash(pin, h);
+    return !strcmp(h, g_conf.lock_hash);
 }
 
 int conf_set(const char *key, const char *val)
@@ -172,6 +204,14 @@ int conf_set(const char *key, const char *val)
     if (!strcasecmp(key, "autoexec")) { snprintf(g_conf.autoexec, sizeof g_conf.autoexec, "%s", val); return 1; }
     if (!strcasecmp(key, "home")) { snprintf(g_conf.home, sizeof g_conf.home, "%s", val); return 1; }
     if (!strcasecmp(key, "splash_image")) { snprintf(g_conf.splash_image, sizeof g_conf.splash_image, "%s", val); return 1; }
+    if (!strcasecmp(key, "script_path")) { snprintf(g_conf.script_path, sizeof g_conf.script_path, "%s", val); return 1; }
+    if (!strcasecmp(key, "lock_hash")) { snprintf(g_conf.lock_hash, sizeof g_conf.lock_hash, "%s", val); return 1; }
+    if (!strcasecmp(key, "lock_pin")) {
+        if (!*val || !strcasecmp(val, "off")) { g_conf.lock_hash[0] = 0; return 1; }
+        if (strlen(val) < 4 || strlen(val) > 16) return -1;
+        pin_hash(val, g_conf.lock_hash);
+        return 1;
+    }
     if (!strcasecmp(key, "break_key")) {
         static const char *bk[] = {"both", "ctrlc", "brk", "esc"};
         for (i = 0; i < 4; i++) if (!strcasecmp(val, bk[i])) { g_conf.break_key = i; return 1; }
@@ -233,6 +273,8 @@ int conf_get(const char *key, char *out, int cap)
     if (!strcasecmp(key, "autoexec")) { snprintf(out, (size_t)cap, "%s", g_conf.autoexec); return 1; }
     if (!strcasecmp(key, "home")) { snprintf(out, (size_t)cap, "%s", g_conf.home); return 1; }
     if (!strcasecmp(key, "splash_image")) { snprintf(out, (size_t)cap, "%s", g_conf.splash_image); return 1; }
+    if (!strcasecmp(key, "script_path")) { snprintf(out, (size_t)cap, "%s", g_conf.script_path); return 1; }
+    if (!strcasecmp(key, "lock_pin")) { snprintf(out, (size_t)cap, "%s", g_conf.lock_hash[0] ? "on" : ""); return 1; }
     if (!strcasecmp(key, "break_key")) { snprintf(out, (size_t)cap, "%s", conf_break_name(g_conf.break_key)); return 1; }
     for (i = 0; ikeys[i].key; i++) {
         if (strcasecmp(key, ikeys[i].key)) continue;
@@ -277,6 +319,8 @@ int conf_save(void)
     emit(&p, end, "autoexec = %s\n", g_conf.autoexec);
     emit(&p, end, "splash_image = %s\n", g_conf.splash_image);
     emit(&p, end, "break_key = %s\n", conf_break_name(g_conf.break_key));
+    emit(&p, end, "script_path = %s\n", g_conf.script_path);
+    if (g_conf.lock_hash[0]) emit(&p, end, "lock_hash = %s\n", g_conf.lock_hash);
     for (i = 0; i < CONF_MAX_ALIAS; i++)
         if (g_conf.alias_name[i][0]) emit(&p, end, "alias.%s = %s\n", g_conf.alias_name[i], g_conf.alias_cmd[i]);
     ok = vfs_save(CONF_PATH, buf, (int)(p - buf));
@@ -296,6 +340,8 @@ void conf_print(void)
     con_printf("%-14s %s\n", "autoexec", g_conf.autoexec);
     con_printf("%-14s %s\n", "splash_image", g_conf.splash_image[0] ? g_conf.splash_image : "(logo)");
     con_printf("%-14s %s\n", "break_key", conf_break_name(g_conf.break_key));
+    con_printf("%-14s %s\n", "script_path", g_conf.script_path);
+    con_printf("%-14s %s\n", "lock_pin", g_conf.lock_hash[0] ? "on" : "off");
 }
 
 const char *alias_find(const char *name)

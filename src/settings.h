@@ -3,5 +3,7 @@
 #define SETTINGS_H
 
 int c_settings(int argc, char **argv);
+int c_lock(int argc, char **argv);
+void lock_screen(void);         /* asks for the lock PIN, if one is set */
 
 #endif

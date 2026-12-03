@@ -250,6 +250,18 @@ static int rollback(int yes)
     return 1;
 }
 
+/* boot_update: a short check at power-on; it never installs anything */
+void update_boot_notice(void)
+{
+    char err[160];
+    Latest L;
+    if (!read_latest(&L, err, sizeof err)) return;
+    if (!version_newer(L.version, CALCIDE_VERSION) || !L.name[0]) return;
+    con_set_fg(11);
+    con_printf("CalcIDE %s is available. Type 'update' to install it.\n", L.version);
+    con_default_color();
+}
+
 /* at boot, before anything that could hang: count a trial start, and
  * roll back after TRIES failed ones */
 static int trial_boots;

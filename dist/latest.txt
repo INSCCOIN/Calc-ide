@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 0.6
-notes settings app (/bin/settings), shell pipes and scripts, update rollback, packages worldclock mqtt maze
-file rp2350w calcide-0.6-rp2350w.bin 994848 950b886ace809f8201cd6b4123d770ff24510421eb3105d93a96a3116f979c56
-file rp2350 calcide-0.6-rp2350.bin 587928 befdac8081acd018efd51463f72fc88db22773160aceda41e986298c62abf198
-file rp2040 calcide-0.6-rp2040.bin 601364 b4988adc35475619a3694e88cb8ee826ecfbf3d1369bfe73decc8e20cdd5ab64
-file rp2350w-sdboot calcide-0.6-rp2350w-sdboot.bin 993616 345f3d1de6cf6c983bb337dcd3a98bc47a53c926259f6dd7edcbf08a81211741
-file rp2350-sdboot calcide-0.6-rp2350-sdboot.bin 586680 26e549a31a9865552e2212753244a6be609365d8da954c7f54cb64826a0547cf
-file rp2040-sdboot calcide-0.6-rp2040-sdboot.bin 600076 c9b1eb5d1bce40cbb396a0988c394fd157194fe7faff4e50a2e7659bcdfee60f
+version 0.61
+notes settings: lock PIN, key repeat and click, script folders, Wi-Fi, clock and update check at power-on, fixed web IDE PIN
+file rp2350w calcide-0.61-rp2350w.bin 998360 302182a48273d57f9b41e3dca1c6f98994f252abcc5a9968c1dddf58a6d6e12f
+file rp2350 calcide-0.61-rp2350.bin 591432 71ed87ba5520c83e722b627d3642247e6c6a28927ba27c8ef44e4eb373fae5ca
+file rp2040 calcide-0.61-rp2040.bin 604972 9dce13e1a88e9f77a38595e692a016e6020a6e922019a4bca838fd91cbd34ef7
+file rp2350w-sdboot calcide-0.61-rp2350w-sdboot.bin 997120 c53060534325156c1eba9cff07238ffb8be397455eadb09a6fc39596ae45b197
+file rp2350-sdboot calcide-0.61-rp2350-sdboot.bin 590192 5111225ba3d174682f0c018f1f8150039bf42b828b0d78fa3b4b3cd9655229c7
+file rp2040-sdboot calcide-0.61-rp2040-sdboot.bin 603692 17632d78d81bde80d9cd26e4f3d325b3020e8c688a4bf56c73e1cc2009c48560

@@ -50,6 +50,12 @@ typedef struct {
     int auto_close;     /* editor: close brackets and quotes */
     int max_files;      /* editor: files open at once */
     int history_save;   /* keep command history on the SD card */
+    int click_hz;       /* key click pitch */
+    int click_ms;       /* key click length */
+    int repeat_delay;   /* ms a key is held before it repeats (0 = no repeat) */
+    int repeat_rate;    /* repeats a second */
+    char script_path[96];  /* folders searched for NAME.sh, separated by : */
+    char lock_hash[12]; /* the lock PIN, hashed (empty = no lock) */
     char splash_image[VFS_PATH];  /* a .bmp for the boot screen, or empty */
     char prompt[32];    /* prompt format, $p = path */
     char autoexec[96];  /* command run at boot */
@@ -72,5 +78,6 @@ const char *conf_break_name(int b);
 int  conf_is_break(int key);                       /* per break_key */
 const char *alias_find(const char *name);
 int  alias_set(const char *name, const char *cmd); /* cmd NULL/"" removes */
+int  conf_pin_ok(const char *pin);                 /* 1 if it is the lock PIN */
 
 #endif

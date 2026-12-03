@@ -1730,6 +1730,7 @@ static const Cmd cmds[] = {
     {"alias", c_alias, "alias [NAME=CMD]", "list or define aliases (saved)"},
     {"unalias", c_unalias, "unalias NAME", "remove an alias"},
     {"settings", c_settings, "settings [PAGE]", "the settings app: display, editor, sound, Wi-Fi, clock..."},
+    {"lock", c_lock, "lock", "lock the PicoCalc until the PIN is typed (set it in settings system)"},
     {"set", c_set, "set [KEY VALUE] | set save|reload|defaults", "settings from the command line (or: settings)"},
     {"echo", c_echo, "echo TEXT", "print text"},
     {"sleep", c_sleep, "sleep [S]", "wait S seconds"},

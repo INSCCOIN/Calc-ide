@@ -125,6 +125,8 @@ def scenes(base):
         ("convert", repo + "pkg install convert\ncls\nconvert 5 km mi\nconvert 72 f c\nconvert 3 cup ml\nconvert 100 c\nconvert list\n", {}),
         ("settings", "settings\n", {}),
         ("settings-page", "settings\n" + DOWN * 2 + "\r", {}),
+        ("settings-keys", "settings\n" + DOWN * 3 + "\r" + DOWN * 4, {}),
+        ("lock", "set lock_pin 2468\nlock\n1111\n24", {}),
         ("scripts", "cd /calcide/examples\ncls\nls | grep -c .c\nls | sort -r | head -3\nwc -l primes.c fib.c\ncat /bin/count.sh\ncount 4\n", {}),
         ("worldclock", repo + "pkg install worldclock\ncls\nworldclock\n", {"CALCIDE_EOF_WAIT": "1500"}),
         ("mqtt", repo + "pkg install mqtt\nmqtt set host 127.0.0.1\nmqtt set port %d\ncls\nmqtt\n"

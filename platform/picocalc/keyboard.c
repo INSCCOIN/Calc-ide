@@ -9,6 +9,7 @@
  * controller does not answer a repeated start reliably.
  */
 #include "picocalc.h"
+#include "config.h"
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
@@ -99,18 +100,38 @@ static void update_modifiers(int code, int state)
 
 /* a key code on press or auto-repeat, 0 when nothing is pending;
  * Ctrl+letter becomes a control character */
+/* key repeat is done here: the controller reports a held key only once.
+ * key_repeat_delay ms after a press, the key repeats key_repeat_rate times
+ * a second until it is released (key_repeat_delay 0 = the controller's
+ * single repeat) */
+static int held_code, held_key;
+static uint32_t next_repeat;
+
 int kbd_poll(void)
 {
-    int v, code, state;
+    int v, code, state, key;
+    uint32_t now = to_ms_since_boot(get_absolute_time());
     if (!ok) return 0;
     v = read_fifo();
-    if (!v) return 0;
+    if (!v) {
+        if (held_code && g_conf.repeat_delay && (int32_t)(now - next_repeat) >= 0) {
+            next_repeat = now + 1000u / (uint32_t)(g_conf.repeat_rate > 0 ? g_conf.repeat_rate : 1);
+            return held_key;
+        }
+        return 0;
+    }
     code = (v >> 8) & 0xFF;
     state = v & 0xFF;
     update_modifiers(code, state);
+    if (state == ST_RELEASED && code == held_code) held_code = 0;
     if (state != ST_PRESSED && state != ST_HOLD) return 0;
     if (code == KEY_CTRL_CODE || code == KEY_ALT_CODE || code == KEY_LSHIFT_CODE || code == KEY_RSHIFT_CODE) return 0;
-    if ((modifiers & MOD_CTRL) && code >= 'a' && code <= 'z') return code - 'a' + 1;
-    if ((modifiers & MOD_CTRL) && code >= 'A' && code <= 'Z') return code - 'A' + 1;
-    return code;
+    key = code;
+    if ((modifiers & MOD_CTRL) && code >= 'a' && code <= 'z') key = code - 'a' + 1;
+    if ((modifiers & MOD_CTRL) && code >= 'A' && code <= 'Z') key = code - 'A' + 1;
+    if (state == ST_HOLD) return g_conf.repeat_delay ? 0 : key;
+    held_code = code;
+    held_key = key;
+    next_repeat = now + (uint32_t)g_conf.repeat_delay;
+    return key;
 }

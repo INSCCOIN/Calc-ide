@@ -1,4 +1,4 @@
-# CalcIDE 0.6
+# CalcIDE 0.61
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -25,6 +25,24 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Web IDE](docs/web-ide.png)<br>The web IDE (0.5) | ![Packages](docs/pkg.png)<br>`pkg` (0.5) |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
+
+## New in 0.61: more settings
+
+All of these are in the `settings` app, or can be set with `set KEY VALUE` / `net set KEY VALUE`.
+
+| Setting | Where in `settings` | What it does |
+|---|---|---|
+| **Lock PIN** (`lock_pin`) | System | Asks for a PIN at power-on (even in safe mode), and when you type `lock`. 4–16 characters, kept as a hash. After 3 wrong tries it waits a little longer each time. Empty turns it off. |
+| **Script folders** (`script_path`) | System | Where typing `NAME` finds `NAME.sh`, after the current folder. Separate folders with `:`, e.g. `/bin:/scripts`. |
+| **Program memory** (`vm_mem_kb`) | System | The memory programs get, in KB. 0 (the default) means all free memory. |
+| **Key repeat** (`key_repeat_delay`, `key_repeat_rate`) | Sound and keys | How long a key is held before it repeats (500 ms) and how fast it repeats (12 a second). A delay of 0 turns repeat off. |
+| **Key click** (`key_click`, `key_click_hz`, `key_click_ms`) | Sound and keys | A click on every key, with its pitch and length. |
+| **Join at boot** (`boot_join`) | Wireless | Connect to a saved Wi-Fi network at power-on. |
+| **Sync at boot** (`boot_clock`) | Clock | Join Wi-Fi and set the clock at power-on. |
+| **Check at boot** (`boot_update`) | Packages | Say at power-on when a new CalcIDE is out. It never installs by itself; type `update` for that. |
+| **Web IDE PIN** (`httpd_pin`) | Wireless | A PIN for `httpd` that stays the same (4–7 digits), so a bookmark keeps working. Empty means a new one each time. |
+
+Holding Esc at power-on (safe mode) skips the Wi-Fi, clock and update steps, but not the lock.
 
 ## New in 0.6: settings app, pipes and scripts, update rollback
 
@@ -70,7 +88,7 @@ More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
 
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
-These need the Pico 2 W firmware (`calcide-0.6-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+These need the Pico 2 W firmware (`calcide-0.61-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
 
 - **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
 - **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn` (0.51 adds seven more). [pkg/README.md](pkg/README.md) explains how to make one.
@@ -201,15 +219,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.6-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.6-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.6-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.6-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.6-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.6-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.6-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-0.61-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.61-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.61-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.61-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.61-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.61-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.61-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-0.6.zip` | Everything above plus the full source and documentation |
+| `calcide-0.61.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 
@@ -314,6 +332,10 @@ Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: fil
 | `splash` | 1 | show the boot screen before the command line |
 | `splash_ms` | 3000 | how long the boot screen stays (any key skips it) |
 | `splash_image` | | a `.bmp` to show instead of the CalcIDE logo, e.g. `/boot.bmp` |
+| `key_click_hz`, `key_click_ms` | 2000, 2 | the key click's pitch and length |
+| `key_repeat_delay`, `key_repeat_rate` | 500, 12 | ms before a held key repeats (0 = no repeat), and repeats a second |
+| `script_path` | /bin | folders searched for `NAME.sh`, separated by `:` |
+| `lock_pin` | | a PIN asked at power-on and by `lock` (stored as `lock_hash`); empty = off |
 | `break_key` | both | the key that stops a program: `both` (Ctrl+C or Brk), `ctrlc`, `brk` or `esc` |
 | `show_stats` | 0 | after every program: instructions, time, heap and stack used, exit code |
 | `auto_close` | 1 | editor: close brackets and quotes as you type |

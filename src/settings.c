@@ -22,7 +22,7 @@
 #include <string.h>
 #include <strings.h>
 
-enum { T_BOOL, T_INT, T_COLOR, T_CHOICE, T_TEXT, T_THEME, T_ACTION };
+enum { T_BOOL, T_INT, T_COLOR, T_CHOICE, T_TEXT, T_THEME, T_ACTION, T_PIN };
 enum { S_CONF, S_NET };
 
 typedef struct {
@@ -81,6 +81,10 @@ static const Item sound[] = {
     {"Mute", "mute", S_CONF, T_BOOL, 0, 0, 0, 0, "no system sounds"},
     {"Volume", "volume", S_CONF, T_INT, 0, 100, 10, 0, "0-100"},
     {"Key click", "key_click", S_CONF, T_BOOL, 0, 0, 0, 0, "a click on every key"},
+    {"Click pitch Hz", "key_click_hz", S_CONF, T_INT, 200, 8000, 200, 0, "higher is a sharper tick"},
+    {"Click length ms", "key_click_ms", S_CONF, T_INT, 1, 20, 1, 0, "longer is louder"},
+    {"Repeat after ms", "key_repeat_delay", S_CONF, T_INT, 0, 2000, 50, 0, "hold a key this long to repeat it (0 = off)"},
+    {"Repeats a second", "key_repeat_rate", S_CONF, T_INT, 1, 40, 1, 0, "how fast a held key repeats"},
     {"Break key", "break_key", S_CONF, T_CHOICE, 0, 0, 0, "both|ctrlc|brk|esc", "what stops a program"},
     {0}
 };
@@ -97,6 +101,8 @@ static const Item sys_items[] = {
     {"Prompt", "prompt", S_CONF, T_TEXT, 0, 0, 0, 0, "$p = the current folder"},
     {"Home folder", "home", S_CONF, T_TEXT, 0, 0, 0, 0, "where the shell starts"},
     {"At boot run", "autoexec", S_CONF, T_TEXT, 0, 0, 0, 0, "a command or script run at power-on"},
+    {"Script folders", "script_path", S_CONF, T_TEXT, 0, 0, 0, 0, "where NAME runs NAME.sh, e.g. /bin:/scripts"},
+    {"Lock PIN", "lock_pin", S_CONF, T_PIN, 0, 0, 0, 0, "asked at power-on, 4-16 characters (empty = off)"},
     {0}
 };
 
@@ -110,6 +116,8 @@ static const Item screen[] = {
 
 static const Item wireless[] = {
     {"Join saved Wi-Fi", "autojoin", S_NET, T_BOOL, 0, 0, 0, 0, "join a saved network when needed"},
+    {"Join at boot", "boot_join", S_NET, T_BOOL, 0, 0, 0, 0, "connect to a saved network at power-on"},
+    {"Web IDE PIN", "httpd_pin", S_NET, T_TEXT, 0, 0, 0, 0, "4-7 digits that stay the same (empty = new each time)"},
     {"Device name", "hostname", S_NET, T_TEXT, 0, 0, 0, 0, "shown to the router"},
     {"Server timeout", "timeout", S_NET, T_INT, 1, 120, 1, 0, "seconds"},
     {"Join timeout", "join_timeout", S_NET, T_INT, 5, 120, 5, 0, "seconds to wait for Wi-Fi"},
@@ -124,6 +132,7 @@ static const Item wireless[] = {
 
 static const Item clock_items[] = {
     {"Network time", "ntp", S_NET, T_BOOL, 0, 0, 0, 0, "set the clock after joining Wi-Fi"},
+    {"Sync at boot", "boot_clock", S_NET, T_BOOL, 0, 0, 0, 0, "join Wi-Fi and set the clock at power-on"},
     {"Time server", "ntp_server", S_NET, T_TEXT, 0, 0, 0, 0, "host or host:port"},
     {"Time zone", "timezone", S_NET, T_TEXT, 0, 0, 0, 0, "hours from UTC: -5, +1, +5:30"},
     {"Summer time", "dst", S_NET, T_CHOICE, 0, 0, 0, "none|us|eu", "daylight saving rules"},
@@ -133,6 +142,7 @@ static const Item clock_items[] = {
 static const Item packages[] = {
     {"Packages from", "pkg_repo", S_NET, T_TEXT, 0, 0, 0, 0, "where pkg finds packages"},
     {"Updates from", "update_url", S_NET, T_TEXT, 0, 0, 0, 0, "where update finds firmware"},
+    {"Check at boot", "boot_update", S_NET, T_BOOL, 0, 0, 0, 0, "say at power-on when a new version is out (never installs)"},
     {"Reset everything", "defaults", S_CONF, T_ACTION, 0, 0, 0, 0, "all CalcIDE settings back to the start"},
     {0}
 };
@@ -198,7 +208,7 @@ static void show_value(const Item *it, int sel, int width)
         con_printf(" %-*.*s", width - 3, width - 3, v);
         return;
     }
-    if (it->type == T_TEXT && !v[0]) snprintf(v, sizeof v, "(none)");
+    if ((it->type == T_TEXT || it->type == T_PIN) && !v[0]) snprintf(v, sizeof v, it->type == T_PIN ? "off" : "(none)");
     con_printf("%-*.*s", width, width, v);
 }
 
@@ -284,6 +294,7 @@ static void edit_text(const Item *it, char *msg)
 {
     char v[160];
     get(it, v, sizeof v);
+    if (it->type == T_PIN) v[0] = 0;       /* type a new one; empty turns it off */
     bar(con_rows() - 1, "Enter keeps it, Esc cancels", 0, 11);
     con_gotoxy(0, con_rows() - 3);
     con_set_color(15, 0);
@@ -332,7 +343,7 @@ static int page(const Page *pg)
         else if (k == KEY_LEFT) step(it, -1, msg);
         else if (k == KEY_RIGHT || k == ' ') step(it, 1, msg);
         else if (k == '\n' || k == '\r') {
-            if (it->type == T_TEXT) edit_text(it, msg);
+            if (it->type == T_TEXT || it->type == T_PIN) edit_text(it, msg);
             else if (it->type == T_ACTION) {
                 if (confirm("Reset all CalcIDE settings? (y/n)")) {
                     conf_defaults();
@@ -409,5 +420,56 @@ int c_settings(int argc, char **argv)
     con_cursor(cur);
     con_default_color();
     con_clear();
+    return 0;
+}
+
+/* the lock screen: at power-on when a lock PIN is set, and `lock` */
+void lock_screen(void)
+{
+    char pin[20];
+    int n, k, tries = 0;
+    if (!g_conf.lock_hash[0]) return;
+    for (;;) {
+        con_clear();
+        bar(0, "CalcIDE is locked", 0, 11);
+        con_set_color(7, 0);
+        con_gotoxy(2, 4);
+        if (tries) { con_set_fg(9); con_printf("Wrong PIN (%d)", tries); con_set_color(7, 0); }
+        con_gotoxy(2, 6);
+        con_puts("PIN: ");
+        con_flush();
+        n = 0;
+        for (;;) {
+            k = con_getkey();
+            if (k == '\n' || k == '\r') break;
+            if ((k == '\b' || k == 127) && n) { n--; con_puts("\b \b"); }
+            else if (k >= 32 && k < 127 && n < (int)sizeof pin - 1) { pin[n++] = (char)k; con_putc('*'); }
+            con_flush();
+        }
+        pin[n] = 0;
+        if (conf_pin_ok(pin)) break;
+        if (++tries % 3 == 0) {          /* slow down guessing */
+            int s;
+            for (s = 10 * (tries / 3); s > 0; s--) {
+                con_gotoxy(2, 8);
+                con_printf("wait %d s  ", s);
+                con_flush();
+                hal_sleep_ms(1000);
+            }
+        }
+    }
+    memset(pin, 0, sizeof pin);
+    con_default_color();
+    con_clear();
+}
+
+int c_lock(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    if (!g_conf.lock_hash[0]) {
+        con_puts("lock: no PIN is set (settings system, or: set lock_pin PIN)\n");
+        return 1;
+    }
+    lock_screen();
     return 0;
 }

@@ -494,7 +494,8 @@ int c_httpd(int argc, char **argv)
     ring_reset();
     running = 0;
     run_path[0] = 0;
-    snprintf(pin, sizeof pin, "%06u", (unsigned)(net_random() % 1000000u));
+    if (g_net.httpd_pin[0]) snprintf(pin, sizeof pin, "%s", g_net.httpd_pin);
+    else snprintf(pin, sizeof pin, "%06u", (unsigned)(net_random() % 1000000u));
     bad_pins = 0;
     net_wifi_info(0, &ip, 0, 0);
     net_ipstr(ip, ipstr);

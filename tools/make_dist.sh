@@ -4,8 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=0.6
-NOTES="settings app (/bin/settings), shell pipes and scripts, update rollback, packages worldclock mqtt maze"
+V=0.61
+NOTES="settings: lock PIN, key repeat and click, script folders, Wi-Fi, clock and update check at power-on, fixed web IDE PIN"
 mkdir -p dist
 build() {   # dir board sdboot
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCALCIDE_SDBOOT="$3" -DCMAKE_BUILD_TYPE=Release >/dev/null

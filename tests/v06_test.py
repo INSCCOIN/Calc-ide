@@ -10,7 +10,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from net_test import ROOT, check, fails, free_port, run, serve  # noqa: E402
+from net_test import ROOT, check, fails, free_port, run, serve, start_server  # noqa: E402
 from mqtt_broker import Broker  # noqa: E402
 
 IDE = os.path.join(ROOT, "build-host", "calcide")
@@ -145,6 +145,45 @@ def test_packages(work):
     check("maze installed", os.path.exists(os.path.join(sd, "pkg", "maze", "maze.c")), out[-800:])
 
 
+def test_061(work):
+    """0.61: script folders, lock PIN, web IDE PIN, update check at boot"""
+    sd = os.path.join(work, "sd-061")
+    os.makedirs(os.path.join(sd, "scripts"))
+    open(os.path.join(sd, "scripts", "hi.sh"), "w").write("echo hi from $1\n")
+    out = run(sd, "hi a\nset script_path /bin:/scripts\nhi b\n")
+    check("script_path", "unknown command: hi" in out and "hi from b" in out, out[-500:])
+
+    out = run(sd, "set lock_pin 12\nset lock_pin 4321\n")
+    conf = open(os.path.join(sd, "bin", "settings", "settings.conf")).read()
+    check("lock PIN: too short refused, kept as a hash", "lock_hash = " in conf and "4321" not in conf, conf[-300:])
+    out = run(sd, "0000\n1111\n4321\nversion\n")
+    check("lock PIN: wrong ones refused, right one opens", "Wrong PIN (2)" in out and "on-device C IDE" in out, out[-500:])
+    out = run(sd, "9999\n")
+    check("lock PIN: no shell without it", "on-device C IDE" not in out and "/>" not in out, out[-300:])
+    run(sd, "4321\nset lock_pin off\n")
+    out = run(sd, "version\n")
+    check("lock PIN: off", "locked" not in out and "on-device C IDE" in out, out[-300:])
+
+    out = run(sd, "net set httpd_pin 12ab\nnet set httpd_pin 2468\n")
+    check("httpd_pin: digits only", "bad value" in out, out[-300:])
+    p, pin = start_server(sd, "httpd %d" % free_port())
+    p.kill()
+    check("httpd_pin: fixed PIN", pin == "2468", pin)
+
+    www = os.path.join(work, "www-061")
+    os.makedirs(os.path.join(www, "dist"))
+    open(os.path.join(www, "dist", "latest.txt"), "w").write(
+        "version 9.9\nnotes test\nfile pc calcide-9.9-pc.bin 10 " + "0" * 64 + "\n")
+    port = free_port()
+    serve(www, port)
+    out = run(sd, "net set update_url http://127.0.0.1:%d/dist\nnet set boot_update 1\n" % port)
+    out = run(sd, "version\n")
+    check("boot_update: says a new version is out", "CalcIDE 9.9 is available" in out, out[-500:])
+    run(sd, "net set boot_update 0\n")
+    out = run(sd, "version\n")
+    check("boot_update: off", "9.9" not in out, out[-300:])
+
+
 def main():
     work = tempfile.mkdtemp(prefix="calcide-v06-")
     try:
@@ -152,6 +191,7 @@ def main():
         test_settings(work)
         test_rollback(work)
         test_packages(work)
+        test_061(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("%d failed" % len(fails) if fails else "all passed")

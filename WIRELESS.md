@@ -34,7 +34,7 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 
 ## Getting started
 
-1. Flash **`dist/calcide-0.6-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.6-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
+1. Flash **`dist/calcide-0.61-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.61-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
 2. On first boot CalcIDE creates `/bin/wireless/` on the SD card, with the settings file and the trusted certificates.
 3. Look for networks, then join one:
 
@@ -86,6 +86,10 @@ The settings in `net.cfg`:
 | `dst` | `none` | Daylight saving: `us`, `eu` or `none`. |
 | `pkg_repo` | `gh:INSCCOIN/Calc-ide/pkg` | Where `pkg` finds packages: `gh:USER/REPO/FOLDER`, or any `http://` / `https://` address. |
 | `update_url` | `gh:INSCCOIN/Calc-ide/dist` | Where `update` finds `latest.txt` and the firmware. |
+| `boot_join` | `0` | Join a saved network at power-on. |
+| `boot_clock` | `0` | Join Wi-Fi and set the clock at power-on. |
+| `boot_update` | `0` | At power-on, say when a newer CalcIDE is out (it never installs by itself). |
+| `httpd_pin` | | A fixed PIN for `httpd`, 4–7 digits. Empty means a new random PIN each time. |
 
 `net` on its own shows the settings. `net reload` re-reads the files after you've edited them, and `net defaults` puts every setting back to its default.
 
@@ -230,7 +234,7 @@ This is CalcIDE 0.5 (rp2350w). Checking gh:INSCCOIN/Calc-ide/dist...
 CalcIDE 0.6 is available.
 Download it? (y/n) y
 [##############################] 950 KB 410 KB/s
-Downloaded and checked /bin/update/calcide-0.6-rp2350w.bin.
+Downloaded and checked /bin/update/calcide-0.61-rp2350w.bin.
 Install it now? CalcIDE restarts when it is done. (y/n) y
 writing 950 KB to spare flash...............
 Installing. Do not switch off; it restarts in about 20 s.
@@ -354,7 +358,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.6-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.61-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".

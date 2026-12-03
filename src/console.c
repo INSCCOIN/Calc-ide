@@ -429,7 +429,7 @@ static int kq_pop(void)
 
 static void key_click(void)
 {
-    if (g_conf.click && !g_conf.mute) hal_tone(2000, 2);
+    if (g_conf.click && !g_conf.mute) hal_tone(g_conf.click_hz, g_conf.click_ms);
 }
 
 int con_inkey(void)

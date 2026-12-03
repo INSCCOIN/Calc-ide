@@ -50,6 +50,10 @@ static struct { const char *key; int *i; char *s; int cap; const char *help; } k
     {"dst", 0, g_net.dst, sizeof g_net.dst, "daylight saving time: us, eu or none"},
     {"pkg_repo", 0, g_net.pkg_repo, sizeof g_net.pkg_repo, "package repository for pkg (gh:USER/REPO/FOLDER or a URL)"},
     {"update_url", 0, g_net.update_url, sizeof g_net.update_url, "where update looks for new firmware"},
+    {"boot_join", &g_net.boot_join, 0, 0, "join a saved Wi-Fi network at power-on (1/0)"},
+    {"boot_clock", &g_net.boot_clock, 0, 0, "set the clock from the network at power-on (1/0)"},
+    {"boot_update", &g_net.boot_update, 0, 0, "look for new firmware at power-on; never installs (1/0)"},
+    {"httpd_pin", 0, g_net.httpd_pin, sizeof g_net.httpd_pin, "fixed web IDE PIN, 4-7 digits (empty = new each time)"},
 };
 #define NKEYS ((int)(sizeof keys / sizeof keys[0]))
 
@@ -68,6 +72,11 @@ int netcfg_set(const char *key, const char *val)
     for (i = 0; i < NKEYS; i++) {
         if (strcmp(key, keys[i].key)) continue;
         if (!strcmp(key, "timezone")) { int m; if (!wc_parse_zone(val, &m)) return -1; }
+        if (!strcmp(key, "httpd_pin") && *val) {
+            const char *c;
+            if (strlen(val) < 4 || strlen(val) > 7) return -1;
+            for (c = val; *c; c++) if (*c < '0' || *c > '9') return -1;
+        }
         if (keys[i].i) *keys[i].i = atoi(val);
         else snprintf(keys[i].s, (size_t)keys[i].cap, "%s", val);
         netcfg_apply();

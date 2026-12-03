@@ -466,6 +466,35 @@ static void show_date(void)
     } else con_printf("(%s)\n", wc_source_name());
 }
 
+/* at power-on, after the banner: Wi-Fi, the clock and an update check,
+ * as the boot_* settings ask. Esc (the break key) skips the rest. */
+void netcmds_boot(void)
+{
+    char err[120];
+    int r;
+    if (!net_supported() || !(g_net.boot_join || g_net.boot_clock || g_net.boot_update)) return;
+    con_set_fg(8);
+    if (!net_wifi_up()) {
+        r = net_ensure_up(1);
+        if (r != NET_OK) {
+            con_printf("Wi-Fi at boot: %s\n", net_strerror(r));
+            con_default_color();
+            return;
+        }
+    }
+    if (g_net.boot_clock && wc_source() != WC_HOST && wc_source() != WC_MANUAL &&
+        !(wc_source() == WC_NTP && wc_age() < 600)) {
+        if (sntp_sync(g_net.ntp_server, 3000, err, sizeof err) == NET_OK) {
+            char t[32];
+            wc_format(t, sizeof t, wc_now());
+            con_printf("clock set: %s\n", t);
+        } else con_printf("clock: %s\n", err);
+    }
+    con_default_color();
+    if (g_net.boot_update && !con_poll_break()) update_boot_notice();
+    con_flush();
+}
+
 int c_date(int argc, char **argv)
 {
     if (argc < 2) { show_date(); return 0; }

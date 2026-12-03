@@ -51,6 +51,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `exit` | Leave CalcIDE. The Pico restarts, which with the PicoCalc SD boot launcher installed lands back in its menu. A stand-alone install just restarts CalcIDE. |
 | `bye` | Say goodbye and power off. |
 | `settings [PAGE]` | The full-screen settings app. Pages: display, editor, colours, sound, system, screen, wireless, clock, packages. Up/Down pick, Left/Right or Enter change, Esc goes back. Changes are saved at once. |
+| `lock` | Lock the PicoCalc until the lock PIN is typed. Set the PIN in `settings system`, or with `set lock_pin PIN` (`set lock_pin off` removes it). |
 | `bootsel` | Reboot into the RP2350/RP2040 USB bootloader to flash a new `.uf2`. |
 
 ```
@@ -347,7 +348,7 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `net reload` / `net defaults` | Re-reads the files / puts every setting back to its default. |
 | `ping HOST [-c N]` | Pings a host; `-c 0` keeps going until a key is pressed. |
 | `wget URL [FILE] [-q] [--limit KB/s]` | Downloads over HTTP or HTTPS. URL may be `gh:USER/REPO/PATH` (or `gh:USER/REPO@BRANCH/PATH`). FILE `-` prints the download on the screen. |
-| `httpd [PORT]` | Web file manager and web IDE for the SD card; open the address it shows and type its PIN. **Code** opens a `.c` file in the editor, which has Compile, Run (on the PicoCalc, output in the browser), input and Stop. Any key on the PicoCalc stops the server when no program is running. |
+| `httpd [PORT]` | Web file manager and web IDE for the SD card; open the address it shows and type its PIN (a new one each time, or a fixed one: `net set httpd_pin 2468`). **Code** opens a `.c` file in the editor, which has Compile, Run (on the PicoCalc, output in the browser), input and Stop. Any key on the PicoCalc stops the server when no program is running. |
 | `xfer wifi` | File transfer over Wi-Fi, for `calcxfer.py wifi:ADDRESS`, with a PIN. |
 | `pkg list` | Packages in the repository (`*` installed, `^` newer version available). |
 | `pkg installed` | The installed packages with their version, size and number of files, and the total. Works without Wi-Fi. |
@@ -406,7 +407,7 @@ C programs: `time(0)` returns Unix time once the clock is set (seconds since pow
 | `head [-N] [FILE]`, `tail [-N] [FILE]` | The first or last N lines (10). |
 | `wc [-l -w -c] [FILE...]` | Count lines, words and bytes. |
 | `sort [-r -n -f -u] [FILE]` | Sort lines: reverse, numeric, ignore case, drop repeats. |
-| `sh FILE [ARGS]` | Run a script. A script in the current folder or `/bin` (`NAME.sh`) also runs by typing `NAME`. |
+| `sh FILE [ARGS]` | Run a script. A script in the current folder or a `script_path` folder (`/bin` by default; `set script_path /bin:/scripts`) also runs by typing `NAME`. |
 
 Scripts are one command per line, with `#` comments, and:
 

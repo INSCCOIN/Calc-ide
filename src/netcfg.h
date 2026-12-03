@@ -30,6 +30,10 @@ typedef struct {
     char dst[8];            /* daylight saving: us, eu or none */
     char pkg_repo[160];     /* where `pkg` finds packages */
     char update_url[160];   /* where `update` finds firmware */
+    int  boot_join;         /* join a saved network at power-on */
+    int  boot_clock;        /* set the clock from the network at power-on */
+    int  boot_update;       /* look for new firmware at power-on */
+    char httpd_pin[8];      /* a fixed web IDE PIN (empty = a new one each time) */
 } NetConf;
 
 extern NetConf g_net;

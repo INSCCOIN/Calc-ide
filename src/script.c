@@ -953,7 +953,7 @@ int c_sh(int argc, char **argv)
     return script_run(p, argc - 1, argv + 1);
 }
 
-/* the shell's fallback: NAME or NAME.sh here or in /bin */
+/* the shell's fallback: NAME or NAME.sh here or in a script_path folder */
 int script_find(const char *name, char *out)
 {
     char q[VFS_PATH];
@@ -964,6 +964,16 @@ int script_find(const char *name, char *out)
     else snprintf(q, sizeof q, "%s.sh", name);
     if (vfs_resolve(q, out) && vfs_stat(out, &isdir, 0) && !isdir) return 1;
     if (strchr(q, '/')) return 0;
-    snprintf(out, VFS_PATH, "/bin/%.150s", q);
-    return vfs_stat(out, &isdir, 0) && !isdir;
+    {
+        /* then each folder in script_path (set script_path /bin:/scripts) */
+        char list[sizeof g_conf.script_path], *d;
+        snprintf(list, sizeof list, "%s", g_conf.script_path[0] ? g_conf.script_path : "/bin");
+        for (d = strtok(list, ":; "); d; d = strtok(0, ":; ")) {
+            char dir[VFS_PATH];
+            if (!vfs_resolve(d, dir)) continue;
+            snprintf(out, VFS_PATH, "%.80s%s%.60s", dir, dir[strlen(dir) - 1] == '/' ? "" : "/", q);
+            if (vfs_stat(out, &isdir, 0) && !isdir) return 1;
+        }
+    }
+    return 0;
 }

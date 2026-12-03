@@ -18,5 +18,7 @@ int   net_fetch(const char *src, const char *path, int quiet, char *err, int err
 char *net_fetch_mem(const char *src, int max, int *len, char *err, int errlen);
 void update_boot_check(void);       /* update.c: trial starts and rollback */
 void update_boot_ok(void);
+void update_boot_notice(void);     /* boot_update: just say if there is a newer one */
+void netcmds_boot(void);            /* boot_join, boot_clock, boot_update */
 
 #endif

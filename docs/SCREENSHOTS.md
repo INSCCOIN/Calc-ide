@@ -46,6 +46,12 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
+## New in 0.61
+
+| | |
+|:-:|:-:|
+| ![settings keys](settings-keys.png)<br>Key repeat and click settings | ![lock](lock.png)<br>`lock`: the lock PIN |
+
 ## New in 0.6
 
 | | |
