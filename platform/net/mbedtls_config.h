@@ -2,8 +2,9 @@
  * client (wget, http_get, tls_connect) that checks certificates against
  * /bin/wireless/certs.pem. Shared by the Pico 2 W firmware and the PC build.
  *
- * Certificate dates are not checked: the PicoCalc has no battery-backed
- * clock. The chain and the host name are.
+ * Certificate dates are checked once the clock is known (from the
+ * network, see wallclock.c / sntp.c); until then tls.c ignores them.
+ * The chain and the host name are always checked.
  */
 #ifndef CALCIDE_MBEDTLS_CONFIG_H
 #define CALCIDE_MBEDTLS_CONFIG_H
@@ -14,6 +15,8 @@
 #endif
 
 #define MBEDTLS_HAVE_ASM
+#define MBEDTLS_HAVE_TIME
+#define MBEDTLS_HAVE_TIME_DATE
 #define MBEDTLS_PLATFORM_C
 #define MBEDTLS_AES_ROM_TABLES              /* tables in flash, not RAM */
 #define MBEDTLS_ECP_NIST_OPTIM

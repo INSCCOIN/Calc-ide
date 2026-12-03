@@ -1,0 +1,3 @@
+version: 1.0
+desc: Weather from wttr.in: weather [PLACE]
+run: weather.c

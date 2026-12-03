@@ -7,4 +7,13 @@ int  c_net(int argc, char **argv);
 int  c_ping(int argc, char **argv);
 int  c_wget(int argc, char **argv);
 int  c_httpd(int argc, char **argv);
+int  c_date(int argc, char **argv);
+int  c_pkg(int argc, char **argv);
+int  c_update(int argc, char **argv);
+
+/* download src (a URL or gh:...) to path via path.part; 0 if it worked,
+ * else err says why. Shows a progress bar unless quiet. */
+int   net_fetch(const char *src, const char *path, int quiet, char *err, int errlen);
+/* a whole (small) file in memory, NUL-terminated; free() it. 0 on failure */
+char *net_fetch_mem(const char *src, int max, int *len, char *err, int errlen);
 #endif

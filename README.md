@@ -1,4 +1,4 @@
-# CalcIDE 0.4
+# CalcIDE 0.5
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -22,6 +22,16 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 ![The shell](docs/shell.png) ![The editor](docs/editor.png)
 
 ![64 columns](docs/editor64.png) ![A program](docs/mandel.png)
+
+## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
+
+These need the Pico 2 W firmware (`calcide-0.5-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+
+- **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
+- **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn`. [pkg/README.md](pkg/README.md) explains how to make one.
+- **Firmware updates over Wi-Fi:** `update` checks [`dist/latest.txt`](dist/latest.txt), downloads the right firmware for your board, verifies its SHA-256 and installs it. The stand-alone `.uf2` build flashes itself and restarts. The SD boot launcher build replaces its `.bin` on the SD card. `update check` only looks, and `update file X.bin` installs a firmware file from the SD card on any board.
+- **Network clock:** after joining Wi-Fi, the clock is set from `pool.ntp.org`. `date` shows the date and time, `date zone -5 us` sets the time zone and US daylight saving (`eu` for Europe), and `date set 2026-12-03 14:05` sets it by hand. Files now get real dates. HTTPS checks certificate dates once the clock is known. In C, `time(0)` returns real Unix time, and the new `date_now(v)` and `date_str(buf)` give the local date.
+- **Fix:** Wi-Fi no longer freezes on a real Pico 2 W. CalcIDE could start with interrupts switched off, which stopped the network stack from ever running.
 
 ## New in 0.4: wireless (Pico 2 W)
 
@@ -144,13 +154,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.4-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.4-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.4-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.4-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.4-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.4-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.4.zip` | Everything above plus the full source and documentation |
+| `calcide-0.5-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.5-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.5-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.5-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.5-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.5-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.5-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
+| `calcide-0.5.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 
@@ -353,7 +365,7 @@ make && CALCIDE_ROOT=sdroot ./build-host/calcide
 make test
 ```
 
-This runs 42 checks:
+This runs 47 checks:
 
 - 15 C programs, each compiled by CalcIDE and run on the VM, with output compared against the same program built by the host gcc. They cover 64-bit arithmetic, `double` maths, variadic functions, `setjmp`, designated initializers, compound literals and stringizing.
 - 11 deliberate errors: runtime errors, and compile errors including the multi-error report.
@@ -364,6 +376,8 @@ This runs 42 checks:
 - Every bundled song has channels of equal length.
 - Scripted shell and editor sessions, including tabs, auto-close, `show_stats`, `selftest`, `play` and `gpio`, and history surviving a restart.
 - The host build simulates the GPIO pins and loops each UART back to itself, so programs can be tested off the device.
+- Networking against local servers: `wget` (plain, chunked, redirects, HTTPS with a test CA), the web file manager and wireless `xfer`.
+- 0.5: the clock against a fake NTP server (time zones, US summer time, C's `date_now`), `pkg` against a local repository (dependencies, upgrades, unsafe file names), `update` (checksum and size checks), the web IDE's compile, run, input and stop, and every package in `pkg/` compiling.
 
 The error recovery was also fuzzed during development with 1,600 randomly broken programs, with no crashes or hangs. On 120 of them, the native and self-hosted compilers gave identical messages.
 
@@ -391,7 +405,10 @@ platform/
 lib/fatfs/     FatFs R0.16
 examples/      example programs (also built into the firmware for 'install')
 songs/         .song files (also built in; see SONGS.md)
+pkg/           the package repository for `pkg` (index.txt + one folder per package)
+wireless/      the web file manager / IDE page and the HTTPS root certificates
 tests/         test programs, error cases, shell scripts, the FatFs image test
-tools/         embed.py, make_fonts.py, cbcdis.py (disassembler), screenshot.py
+tools/         embed.py, make_fonts.py, cbcdis.py (disassembler), screenshot.py,
+               make_pkg_index.py (pkg/index.txt), make_dist.sh (dist/ and latest.txt)
 docs/          screenshots
 ```

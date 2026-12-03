@@ -1,4 +1,5 @@
 /* diskio.c - FatFs media access on top of sd_spi.c. */
+#include "wallclock.h"
 #include "ff.h"
 #include "diskio.h"
 #include "picocalc.h"
@@ -46,6 +47,12 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
 
 DWORD get_fattime(void)
 {
-    /* no real-time clock: 1 Jan 2026, 12:00 */
+    wc_tm t;
+    if (wc_valid()) {
+        wc_local(wc_now(), &t);
+        return ((DWORD)(t.year - 1980) << 25) | ((DWORD)t.mon << 21) | ((DWORD)t.day << 16) | ((DWORD)t.hour << 11) |
+               ((DWORD)t.min << 5) | ((DWORD)(t.sec / 2));
+    }
+    /* the time is not known yet: 1 Jan 2026, 12:00 */
     return ((DWORD)(2026 - 1980) << 25) | ((DWORD)1 << 21) | ((DWORD)1 << 16) | ((DWORD)12 << 11);
 }

@@ -7,12 +7,12 @@ LDLIBS  += -lm
 B        = build-host
 
 CORE = src/console.c src/lineedit.c src/config.c src/vfs_common.c src/vfs_drive.c src/pf.c src/splash.c src/sound.c src/selftest.c \
-       src/vm.c src/ccport.c
+       src/vm.c src/ccport.c src/wallclock.c
 POSIX = platform/posix/hal_posix.c platform/posix/vfs_posix.c platform/posix/diskio_posix.c $(FFOBJ) $(NET) $(TLSLIB)
 FFOBJ = $(B)/ff.o $(B)/ffunicode.o
-NET   = src/net_common.c src/netcfg.c src/tls.c src/http.c src/netvm.c platform/posix/net_posix.c
+NET   = src/net_common.c src/netcfg.c src/tls.c src/http.c src/netvm.c src/sntp.c platform/posix/net_posix.c
 APP   = src/shell.c src/editor.c src/tracker.c src/xfer.c src/main.c platform/posix/main_posix.c $(B)/embedded.c \
-        src/netcmds.c src/httpd.c
+        src/netcmds.c src/httpd.c src/pkg.c src/update.c
 
 # HTTPS: mbedTLS from the pico-sdk (or MBEDTLS=/path); without it wget is HTTP only
 MBEDTLS ?= $(firstword $(wildcard $(PICO_SDK_PATH)/lib/mbedtls/library/ssl_tls.c ../sdk/pico-sdk/lib/mbedtls/library/ssl_tls.c ../../sdk/pico-sdk/lib/mbedtls/library/ssl_tls.c))

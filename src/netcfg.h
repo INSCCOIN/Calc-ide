@@ -24,11 +24,18 @@ typedef struct {
     int  ping_count;
     char hostname[32];
     char github_branch[32]; /* the branch gh: URLs use */
+    int  ntp;               /* set the clock from the network after joining */
+    char ntp_server[64];
+    char timezone[16];      /* "-5", "+5:30", "UTC" */
+    char dst[8];            /* daylight saving: us, eu or none */
+    char pkg_repo[160];     /* where `pkg` finds packages */
+    char update_url[160];   /* where `update` finds firmware */
 } NetConf;
 
 extern NetConf g_net;
 
 void netcfg_load(void);                 /* defaults, then net.cfg */
+void netcfg_apply(void);                /* time zone etc. after a change */
 int  netcfg_save(void);
 int  netcfg_set(const char *key, const char *val);  /* 0 if unknown */
 void netcfg_print(void);

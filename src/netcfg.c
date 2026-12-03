@@ -4,6 +4,8 @@
 #include "net.h"
 #include "vfs.h"
 #include "console.h"
+#include "wallclock.h"
+#include "sntp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,12 @@ static void defaults(void)
     g_net.ping_count = 4;
     strcpy(g_net.hostname, "picocalc");
     strcpy(g_net.github_branch, "HEAD");
+    g_net.ntp = 1;
+    strcpy(g_net.ntp_server, "pool.ntp.org");
+    strcpy(g_net.timezone, "0");
+    strcpy(g_net.dst, "none");
+    strcpy(g_net.pkg_repo, "gh:INSCCOIN/Calc-ide/pkg");
+    strcpy(g_net.update_url, "gh:INSCCOIN/Calc-ide/dist");
 }
 
 static struct { const char *key; int *i; char *s; int cap; const char *help; } keys[] = {
@@ -36,6 +44,12 @@ static struct { const char *key; int *i; char *s; int cap; const char *help; } k
     {"ping_count", &g_net.ping_count, 0, 0, "pings sent by `ping HOST`"},
     {"hostname", 0, g_net.hostname, sizeof g_net.hostname, "name shown to the router"},
     {"github_branch", 0, g_net.github_branch, sizeof g_net.github_branch, "branch for gh: URLs (HEAD = default)"},
+    {"ntp", &g_net.ntp, 0, 0, "set the clock from the network after joining Wi-Fi (1/0)"},
+    {"ntp_server", 0, g_net.ntp_server, sizeof g_net.ntp_server, "time server (host or host:port)"},
+    {"timezone", 0, g_net.timezone, sizeof g_net.timezone, "hours from UTC: -5 New York, 0 London, +5:30 India"},
+    {"dst", 0, g_net.dst, sizeof g_net.dst, "daylight saving time: us, eu or none"},
+    {"pkg_repo", 0, g_net.pkg_repo, sizeof g_net.pkg_repo, "package repository for pkg (gh:USER/REPO/FOLDER or a URL)"},
+    {"update_url", 0, g_net.update_url, sizeof g_net.update_url, "where update looks for new firmware"},
 };
 #define NKEYS ((int)(sizeof keys / sizeof keys[0]))
 
@@ -53,11 +67,20 @@ int netcfg_set(const char *key, const char *val)
     int i;
     for (i = 0; i < NKEYS; i++) {
         if (strcmp(key, keys[i].key)) continue;
+        if (!strcmp(key, "timezone")) { int m; if (!wc_parse_zone(val, &m)) return -1; }
         if (keys[i].i) *keys[i].i = atoi(val);
         else snprintf(keys[i].s, (size_t)keys[i].cap, "%s", val);
+        netcfg_apply();
         return 1;
     }
     return 0;
+}
+
+void netcfg_apply(void)
+{
+    int m = 0;
+    wc_parse_zone(g_net.timezone, &m);
+    wc_set_zone(m, wc_parse_dst(g_net.dst));
 }
 
 int netcfg_ensure_dir(void)
@@ -72,6 +95,7 @@ void netcfg_load(void)
 {
     char *txt, *line, *next;
     defaults();
+    netcfg_apply();
     if (!(txt = vfs_load(NET_CFG, 0, 0))) return;
     for (line = txt; line && *line; line = next) {
         char *eq;
@@ -87,7 +111,7 @@ void netcfg_load(void)
 
 int netcfg_save(void)
 {
-    char buf[1600];
+    char buf[2600];
     int i, n = snprintf(buf, sizeof buf, "# CalcIDE wireless settings (net set KEY VALUE, or edit this file)\n");
     for (i = 0; i < NKEYS; i++) {
         n += snprintf(buf + n, sizeof buf - (size_t)n, "\n# %s\n", keys[i].help);
@@ -235,6 +259,7 @@ int net_ensure_up(int verbose)
         if (!here) continue;
         if (verbose) { con_printf("joining %s...\n", sv_ssid[i]); con_flush(); }
         r = net_wifi_join(sv_ssid[i], sv_pass[i], g_net.join_timeout * 1000);
+        if (r == NET_OK) sntp_after_join(verbose);
         if (r == NET_OK || r == NET_EBREAK) return r;
         if (verbose) con_printf("  %s\n", net_strerror(r));
     }

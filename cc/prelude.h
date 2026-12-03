@@ -267,6 +267,8 @@ char cc_prelude[] =
 "int http_get(char *url, char *path) __sys(219);\n"
 "int http_get_str(char *url, char *buf, int max) __sys(220);\n"
 "int net_error(char *buf, int max) __sys(221);\n"
+"int date_now(int *v) __sys(222);\n"
+"int date_str(char *buf) __sys(223);\n"
 "#define NET_TIMEOUT -1\n"
 "#define NET_CLOSED -2\n"
 ;

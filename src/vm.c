@@ -19,6 +19,7 @@
 #include "vm.h"
 #include "net.h"
 #include "netvm.h"
+#include "wallclock.h"
 #include "../cc/ops.h"
 #include "hal.h"
 #include "console.h"
@@ -756,6 +757,7 @@ enum {
     SYS_WIFIUP = 204, SYS_NETCONNECT, SYS_TLSCONNECT, SYS_NETSEND, SYS_NETRECV, SYS_NETPUTS, SYS_NETGETS,
     SYS_NETCLOSE, SYS_NETLISTEN, SYS_NETACCEPT, SYS_UDPOPEN, SYS_UDPSEND, SYS_UDPRECV, SYS_PING, SYS_NETIP,
     SYS_HTTPGET, SYS_HTTPGETSTR, SYS_NETERROR,
+    SYS_DATENOW = 222, SYS_DATESTR,
     SYS_COUNT
 };
 
@@ -1315,7 +1317,22 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
         r = pf_put(vstr(vm, a[0]), a[2] ? vptr(vm, a[1], a[2]) : "", a[2], PF_RAW);
         return r == PF_OK ? a[2] : r;
     }
-    case SYS_TIME: return (int32_t)(hal_millis() / 1000);
+    /* seconds since 1970 (UTC) once the clock is set, else since power-on */
+    case SYS_TIME: {
+        int32_t t = wc_valid() ? (int32_t)wc_now() : (int32_t)(hal_millis() / 1000);
+        if (a[0]) memcpy(vptr(vm, a[0], 4), &t, 4);
+        return t;
+    }
+    case SYS_DATENOW: {
+        /* v[0..7]: year, month, day, hour, minute, second, weekday (0 = Sunday), day of year */
+        wc_tm t;
+        int32_t *v = (int32_t *)vptr(vm, a[0], 32);
+        if (!wc_valid()) { memset(v, 0, 32); return 0; }
+        wc_local(wc_now(), &t);
+        v[0] = t.year; v[1] = t.mon; v[2] = t.day; v[3] = t.hour; v[4] = t.min; v[5] = t.sec; v[6] = t.wday; v[7] = t.yday;
+        return 1;
+    }
+    case SYS_DATESTR: wc_format((char *)vptr(vm, a[0], 20), 20, wc_now()); return wc_valid();
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;
     case SYS_REFRESH: con_flush(); return 0;

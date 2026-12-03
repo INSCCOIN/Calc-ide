@@ -11,6 +11,18 @@
  *   PUT  /api/put?p=FILE        the request body becomes the file
  *   POST /api/mkdir?p=DIR, /api/rm?p=PATH (folders with their contents),
  *        /api/mv?p=FROM&to=TO
+ *
+ * The web IDE (the same page) adds:
+ *   POST /api/compile?p=FILE.c  {"ok":1|0,"file":F,"line":N,"out":TEXT}
+ *   POST /api/run?p=PROG        starts it on the PicoCalc once this answer is sent;
+ *                               the answer is the run's number
+ *   GET  /api/out?since=N       {"run":R,"running":1|0,"rc":RC,"next":M,"more":0|1,
+ *                               "text":TEXT}: output of run R from byte N on (4 KB
+ *                               at most; more=1 if there is more)
+ *   POST /api/key?t=TEXT        types TEXT into the program
+ *   POST /api/stop              stops it (like the break key)
+ * While a program runs, the server answers between its keyboard checks;
+ * then only /api/out, /api/key and /api/stop work.
  */
 #include <stdint.h>
 #include "netcmds.h"
@@ -30,12 +42,49 @@
 #define PAGE_SD NET_DIR "/httpd.html"
 #define PAGE_FLASH "/calcide/wireless/httpd.html"
 
-static int sock;
+static int sock, listen_h;
 static char pin[8];
 static int bad_pins;
 static uint8_t *iobuf;
 static char *req;          /* the request: headers, then any body bytes read with them */
 static int req_len, body_at, body_used;
+
+/* the web IDE: output of the last compile or run, kept in a ring */
+#define OUT_RING 16384
+static char *ring;
+static uint32_t ring_total;         /* bytes ever written */
+static int running, run_rc, in_hook, run_count;
+static char run_path[VFS_PATH];
+static uint32_t hook_last;
+
+static void tee(const char *s, int n)
+{
+    int i;
+    if (!ring) return;
+    for (i = 0; i < n; i++) ring[ring_total++ % OUT_RING] = s[i];
+}
+
+static void ring_reset(void) { ring_total = 0; }
+
+static void handle(void);
+
+/* runs while a program waits for a key or checks the break key */
+static void idle_hook(void)
+{
+    uint32_t peer;
+    int s, saved = sock;
+    if (in_hook || hal_millis() - hook_last < 40) return;
+    in_hook = 1;
+    hook_last = hal_millis();
+    s = net_accept(listen_h, 0, &peer);
+    if (s >= 0) {
+        sock = s;
+        handle();
+        net_close(s);
+        sock = saved;
+    }
+    in_hook = 0;
+}
 
 static int out(const void *p, int n) { return net_send(sock, p, n) == n; }
 static int outs(const char *s) { return out(s, (int)strlen(s)); }
@@ -44,7 +93,7 @@ static void reply(int code, const char *type, const char *body, int len, const c
 {
     char h[400];
     const char *why = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" :
-                      code == 404 ? "Not Found" : code == 405 ? "Method Not Allowed" : code == 413 ? "Too Large" : "Error";
+                      code == 404 ? "Not Found" : code == 405 ? "Method Not Allowed" : code == 413 ? "Too Large" : code == 409 ? "Conflict" : code == 503 ? "Busy" : "Error";
     if (len < 0) len = body ? (int)strlen(body) : 0;
     snprintf(h, sizeof h, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\n"
              "Connection: close\r\n%s\r\n", code, why, type, len, extra ? extra : "");
@@ -246,6 +295,114 @@ static void api_post(const char *what, const char *target)
     reply(200, "text/plain", "ok", -1, 0);
 }
 
+/* text as a JSON string into a malloc'd buffer */
+static char *json_text(const char *t, int n, int *len)
+{
+    char *b = malloc((size_t)n * 6 + 3);
+    int i, k = 0;
+    if (!b) return 0;
+    b[k++] = '"';
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)t[i];
+        if (c == '"' || c == '\\') { b[k++] = '\\'; b[k++] = (char)c; }
+        else if (c == '\n') { b[k++] = '\\'; b[k++] = 'n'; }
+        else if (c < 32 || c >= 127) k += sprintf(b + k, "\\u%04x", c);
+        else b[k++] = (char)c;
+    }
+    b[k++] = '"';
+    b[k] = 0;
+    *len = k;
+    return b;
+}
+
+/* the ring from byte `since` on, as JSON text */
+static char *ring_json(uint32_t since, int *len, uint32_t *end)
+{
+    uint32_t start = since, n, i;
+    char *tmp, *j;
+    if (start > ring_total) start = ring_total;
+    if (ring_total - start > OUT_RING) start = ring_total - OUT_RING;
+    n = ring_total - start;
+    if (n > 4096) n = 4096;           /* small answers: RAM is short while a program runs */
+    if (end) *end = start + n;
+    if (!(tmp = malloc(n + 1))) return 0;
+    for (i = 0; i < n; i++) tmp[i] = ring[(start + i) % OUT_RING];
+    j = json_text(tmp, (int)n, len);
+    free(tmp);
+    return j;
+}
+
+static void api_compile(const char *target)
+{
+    char path[VFS_PATH], out[VFS_PATH], head[VFS_PATH + 80], *j, *body;
+    int line = 0, ok, jl, n;
+    if (!path_param(target, "p", path)) { fail(400, "bad path"); return; }
+    con_printf("  compile %s\n", path);
+    ring_reset();
+    con_tee = tee;
+    ok = shell_compile(path, out, &line) == 0;
+    con_tee = 0;
+    if (!(j = ring_json(ring_total > 4096 ? ring_total - 4096 : 0, &jl, 0))) { fail(500, "out of memory"); return; }
+    json_str(head, sizeof head, line ? shell_err_file : path);
+    if (!(body = malloc((size_t)jl + strlen(head) + 64))) { free(j); fail(500, "out of memory"); return; }
+    n = sprintf(body, "{\"ok\":%d,\"file\":%s,\"line\":%d,\"out\":%s}", ok, head, line, j);
+    reply(200, "application/json", body, n, 0);
+    free(j);
+    free(body);
+}
+
+static void api_out(const char *target)
+{
+    char v[16], *j, *body;
+    int jl, n;
+    uint32_t since = param(target, "since", v, sizeof v) ? (uint32_t)strtoul(v, 0, 10) : 0, end;
+    if (!(j = ring_json(since, &jl, &end))) { fail(500, "out of memory"); return; }
+    if (!(body = malloc((size_t)jl + 80))) { free(j); fail(500, "out of memory"); return; }
+    n = sprintf(body, "{\"run\":%d,\"running\":%d,\"rc\":%d,\"next\":%lu,\"more\":%d,\"text\":%s}", run_count,
+                running, run_rc, (unsigned long)end, end < ring_total, j);
+    reply(200, "application/json", body, n, 0);
+    free(j);
+    free(body);
+}
+
+static void api_key(const char *target)
+{
+    char t[256];
+    int i;
+    if (!running) { fail(409, "no program is running"); return; }
+    if (!param(target, "t", t, sizeof t)) { fail(400, "no text"); return; }
+    for (i = 0; t[i]; i++) con_unget(t[i] == '\r' ? '\n' : (unsigned char)t[i]);
+    reply(200, "text/plain", "ok", -1, 0);
+}
+
+/* after the answer to /api/run has gone out */
+static void run_pending(void)
+{
+    char out[VFS_PATH];
+    int line;
+    size_t l = strlen(run_path);
+    const char *prog = run_path;
+    ring_reset();
+    running = 1;
+    run_rc = 0;
+    run_count++;
+    con_tee = tee;
+    con_printf("\n[web IDE] run %s\n", run_path);
+    if (l > 2 && !strcasecmp(run_path + l - 2, ".c")) {
+        if (shell_compile(run_path, out, &line) != 0) { run_rc = -1; goto done; }
+        prog = out;
+    }
+    con_idle_hook = idle_hook;
+    run_rc = shell_run_program(prog, vfs_basename(run_path));
+    con_idle_hook = 0;
+done:
+    con_printf("[exit %d]\n", run_rc);
+    con_flush();
+    con_tee = 0;
+    running = 0;
+    run_path[0] = 0;
+}
+
 static void page(void)
 {
     int i;
@@ -288,7 +445,23 @@ static void handle(void)
         return;
     }
     bad_pins = 0;
-    if (!strncmp(target, "/api/ls", 7) && !strcmp(method, "GET")) api_ls(target);
+    if (!strncmp(target, "/api/out", 8) && !strcmp(method, "GET")) { api_out(target); return; }
+    if (!strncmp(target, "/api/key", 8) && !strcmp(method, "POST")) { api_key(target); return; }
+    if (!strncmp(target, "/api/stop", 9) && !strcmp(method, "POST")) {
+        if (running) con_request_break();
+        reply(200, "text/plain", running ? "stopping" : "not running", -1, 0);
+        return;
+    }
+    if (running) { fail(503, "a program is running on the PicoCalc"); return; }
+    if (!strncmp(target, "/api/compile", 12) && !strcmp(method, "POST")) api_compile(target);
+    else if (!strncmp(target, "/api/run", 8) && !strcmp(method, "POST")) {
+        if (!path_param(target, "p", run_path) || !vfs_stat(run_path, 0, 0)) { run_path[0] = 0; fail(404, "no such program"); return; }
+        {
+            char n[16];
+            snprintf(n, sizeof n, "%d", run_count + 1);     /* the number this run will have */
+            reply(200, "text/plain", n, -1, 0);
+        }
+    } else if (!strncmp(target, "/api/ls", 7) && !strcmp(method, "GET")) api_ls(target);
     else if (!strncmp(target, "/api/get", 8) && !strcmp(method, "GET")) {
         char path[VFS_PATH], dl[4], extra[220];
         if (!path_param(target, "p", path)) { fail(400, "bad path"); return; }
@@ -313,14 +486,19 @@ int c_httpd(int argc, char **argv)
     if (port <= 0 || port > 65535) { con_puts("usage: httpd [PORT]\n"); return 1; }
     if ((r = net_ensure_up(1)) != NET_OK) { con_printf("httpd: %s\n", net_strerror(r)); return 1; }
     if ((lh = net_listen(port)) < 0) { con_printf("httpd: cannot listen on port %d: %s\n", port, net_strerror(lh)); return 1; }
+    listen_h = lh;
     iobuf = malloc(IO_BUF);
     req = malloc(REQ_MAX + 1);
-    if (!iobuf || !req) { free(iobuf); free(req); net_close(lh); con_puts("httpd: out of memory\n"); return 1; }
+    ring = malloc(OUT_RING);
+    if (!iobuf || !req || !ring) { free(iobuf); free(req); free(ring); ring = 0; net_close(lh); con_puts("httpd: out of memory\n"); return 1; }
+    ring_reset();
+    running = 0;
+    run_path[0] = 0;
     snprintf(pin, sizeof pin, "%06u", (unsigned)(net_random() % 1000000u));
     bad_pins = 0;
     net_wifi_info(0, &ip, 0, 0);
     net_ipstr(ip, ipstr);
-    con_printf("Web file manager is on. In a browser open\n  http://%s", ipstr);
+    con_printf("Web file manager and IDE are on. In a browser open\n  http://%s", ipstr);
     if (port != 80) con_printf(":%d", port);
     con_printf("/\nPIN: %s\nPress any key here to stop.\n", pin);
     con_flush();
@@ -333,12 +511,15 @@ int c_httpd(int argc, char **argv)
         handle();
         net_close(sock);
         con_flush();
+        if (run_path[0]) run_pending();
     }
     net_close(lh);
     free(iobuf);
     free(req);
+    free(ring);
     iobuf = 0;
     req = 0;
+    ring = 0;
     con_puts("Web file manager is off.\n");
     return 0;
 }

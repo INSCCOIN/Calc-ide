@@ -476,6 +476,128 @@ int hal_pf_erase(int page)
     return 1;
 }
 
+/* ------------------------------------------------------------------ */
+/* firmware update                                                     */
+/* ------------------------------------------------------------------ */
+
+uint32_t hal_host_time(void) { return 0; }
+
+const char *hal_fw_variant(void)
+{
+#if PICO_RP2350
+#ifdef CALCIDE_WIFI
+#define FW_CHIP "rp2350w"
+#else
+#define FW_CHIP "rp2350"
+#endif
+#else
+#define FW_CHIP "rp2040"
+#endif
+#ifdef CALCIDE_SDBOOT
+    return FW_CHIP "-sdboot";
+#else
+    return FW_CHIP;
+#endif
+}
+
+#include "vfs.h"
+#include "hardware/structs/watchdog.h"
+#ifndef PICO_RP2350
+#define PICO_RP2350 0
+#endif
+
+/* Copies the staged image over the running one, then restarts. Runs from
+ * RAM with interrupts off: once sector 0 is erased there is no firmware to
+ * return to. Only RAM code and the boot ROM (through flash_range_*) run. */
+static uint8_t fw_sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
+
+static void __no_inline_not_in_flash_func(fw_commit)(uint32_t stage, uint32_t len)
+{
+    uint32_t off, i;
+    for (off = 0; off < len; off += FLASH_SECTOR_SIZE) {
+        const volatile uint8_t *src = (const volatile uint8_t *)(XIP_BASE + stage + off);
+        for (i = 0; i < FLASH_SECTOR_SIZE; i++) fw_sector[i] = src[i];
+        flash_range_erase(off, FLASH_SECTOR_SIZE);
+        flash_range_program(off, fw_sector, FLASH_SECTOR_SIZE);
+    }
+    watchdog_hw->scratch[4] = 0;                  /* a normal boot, not a special one */
+    watchdog_hw->ctrl = WATCHDOG_CTRL_TRIGGER_BITS;
+    for (;;) __asm volatile("nop");
+}
+
+/* a plain image for this chip, linked to run from the start of flash */
+static int fw_image_ok(const uint8_t *h, int n, char *err, int errlen)
+{
+    uint32_t vt = PICO_RP2350 ? 0 : 0x100, reset;
+    int i, marker = 0;
+    if (n < 0x200) { snprintf(err, (size_t)errlen, "the file is too small to be firmware"); return 0; }
+    for (i = 0; i + 4 <= n; i += 4)
+        if (h[i] == 0xd3 && h[i + 1] == 0xde && h[i + 2] == 0xff && h[i + 3] == 0xff) { marker = 1; break; }
+    if (PICO_RP2350 != marker) {
+        snprintf(err, (size_t)errlen, "this firmware is for the %s, not this %s", marker ? "RP2350" : "RP2040", hal_chip());
+        return 0;
+    }
+    memcpy(&reset, h + vt + 4, 4);
+    if ((reset & 0xFFF00000u) != 0x10000000u) { snprintf(err, (size_t)errlen, "not a firmware image (.bin)"); return 0; }
+    if (reset - 0x10000000u >= 0x10000u) {
+        snprintf(err, (size_t)errlen, "this is an SD boot launcher app (-sdboot.bin); it cannot be flashed directly");
+        return 0;
+    }
+    return 1;
+}
+
+int hal_fw_install(const char *path, char *err, int errlen)
+{
+    vfile *f;
+    uint32_t len, stage, off, ints, end = (uint32_t)((uintptr_t)&__flash_binary_end - XIP_BASE);
+    int n;
+#ifdef CALCIDE_SDBOOT
+    (void)f; (void)len; (void)stage; (void)off; (void)ints; (void)end; (void)n; (void)path;
+    snprintf(err, (size_t)errlen, "the SD boot launcher installs apps itself");
+    return 1;
+#else
+    if (!(f = vfs_open(path, "r"))) { snprintf(err, (size_t)errlen, "cannot open %s: %s", path, vfs_error()); return 1; }
+    len = (uint32_t)vfs_size(f);
+    n = vfs_read(f, fw_sector, FLASH_SECTOR_SIZE);
+    if (n <= 0 || !fw_image_ok(fw_sector, n, err, errlen)) { vfs_close(f); return 1; }
+    /* stage it just below the page file, above the running firmware */
+    stage = ((uint32_t)PF_OFFSET - len) & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+    end = (end + FLASH_SECTOR_SIZE - 1) & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+    if (len > (uint32_t)PF_OFFSET || stage < end) {
+        vfs_close(f);
+        snprintf(err, (size_t)errlen, "the new firmware (%u KB) does not fit next to this one", (unsigned)(len / 1024));
+        return 1;
+    }
+    con_printf("writing %u KB to spare flash", (unsigned)(len / 1024));
+    con_flush();
+    for (off = 0; off < len; off += FLASH_SECTOR_SIZE) {
+        if (off) {
+            n = vfs_read(f, fw_sector, FLASH_SECTOR_SIZE);
+            if (n <= 0) { vfs_close(f); snprintf(err, (size_t)errlen, "read error at %u", (unsigned)off); return 1; }
+        }
+        if (n < FLASH_SECTOR_SIZE) memset(fw_sector + n, 0xFF, (size_t)(FLASH_SECTOR_SIZE - n));
+        ints = save_and_disable_interrupts();
+        flash_range_erase(stage + off, FLASH_SECTOR_SIZE);
+        flash_range_program(stage + off, fw_sector, FLASH_SECTOR_SIZE);
+        restore_interrupts(ints);
+        if (memcmp((const void *)(XIP_BASE + stage + off), fw_sector, FLASH_SECTOR_SIZE)) {
+            vfs_close(f);
+            snprintf(err, (size_t)errlen, "flash check failed at %u (nothing was changed)", (unsigned)off);
+            return 1;
+        }
+        if ((off / FLASH_SECTOR_SIZE) % 16 == 0) { con_putc('.'); con_flush(); }
+    }
+    vfs_close(f);
+    con_puts("\nInstalling. Do not switch off; it restarts in about 20 s.\n");
+    con_flush();
+    hal_tone_off();
+    sleep_ms(200);
+    save_and_disable_interrupts();
+    fw_commit(stage, (len + FLASH_SECTOR_SIZE - 1) & ~(uint32_t)(FLASH_SECTOR_SIZE - 1));
+    return 1;
+#endif
+}
+
 int hal_sd_present(void) { return sd_ready(); }
 int hal_sd_hc(void) { return sd_is_hc(); }
 

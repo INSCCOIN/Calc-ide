@@ -69,6 +69,10 @@ add_executable(calcide
     src/http.c
     src/httpd.c
     src/tls.c
+    src/wallclock.c
+    src/sntp.c
+    src/pkg.c
+    src/update.c
     cc/cc.c
     platform/picocalc/hal_picocalc.c
     platform/picocalc/lcd.c
@@ -144,6 +148,8 @@ if (PICO_BOARD STREQUAL "pico2_w")
     suppress_mbedtls_warnings()
     # show SDK panics on the screen (they normally go to USB serial only)
     target_link_options(calcide PRIVATE -Wl,--wrap=panic)
+    # certificate dates: mbedTLS calls time(), answered from the network clock
+    target_link_options(calcide PRIVATE -Wl,--wrap=time)
 else()
     target_sources(calcide PRIVATE src/net_none.c)
     target_compile_definitions(calcide PRIVATE CALCIDE_NO_TLS=1)
@@ -152,6 +158,6 @@ endif()
 pico_enable_stdio_usb(calcide 1)
 pico_enable_stdio_uart(calcide 0)
 pico_set_program_name(calcide "CalcIDE")
-pico_set_program_version(calcide "0.4")
+pico_set_program_version(calcide "0.5")
 pico_set_program_description(calcide "On-device C IDE for the ClockworkPi PicoCalc")
 pico_add_extra_outputs(calcide)

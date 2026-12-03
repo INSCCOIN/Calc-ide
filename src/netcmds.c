@@ -11,6 +11,8 @@
 #include "hal.h"
 #include "config.h"
 #include "shell.h"
+#include "wallclock.h"
+#include "sntp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,6 +125,7 @@ static int wifi_join(const char *ssid, const char *pass_in, int save)
     con_flush();
     r = net_wifi_join(ssid, pass[0] ? pass : 0, g_net.join_timeout * 1000);
     if (r != NET_OK) { con_printf("wifi: %s\n", net_strerror(r)); return 1; }
+    sntp_after_join(0);
     if (save) {
         if (netcfg_remember(ssid, pass)) con_printf("saved in %s\n", NET_NETWORKS);
         else con_printf("wifi: could not save to %s (%s)\n", NET_NETWORKS, vfs_error());
@@ -208,7 +211,9 @@ int c_net(int argc, char **argv)
 {
     if (argc < 2) { netcfg_print(); con_printf("(%s)\n", NET_CFG); return 0; }
     if (!strcmp(argv[1], "set") && argc > 3) {
-        if (!netcfg_set(argv[2], argv[3])) { con_printf("net: unknown setting %s\n", argv[2]); return 1; }
+        int r = netcfg_set(argv[2], argv[3]);
+        if (!r) { con_printf("net: unknown setting %s\n", argv[2]); return 1; }
+        if (r < 0) { con_printf("net: bad value for %s: %s\n", argv[2], argv[3]); return 1; }
         if (!netcfg_save()) { con_printf("net: cannot save %s: %s\n", NET_CFG, vfs_error()); return 1; }
         if (!strcmp(argv[2], "hostname")) net_set_hostname(g_net.hostname);
         return 0;
@@ -376,4 +381,145 @@ int c_wget(int argc, char **argv)
     if (o.failed) con_printf("wget: cannot write %s (disk full?)\n", tmp);
     else if (r < 200 || r >= 300) con_printf("wget: %s\n", err);
     return r >= 200 && r < 300 ? 0 : 1;
+}
+
+/* downloads for pkg and update ------------------------------------------ */
+
+int net_fetch(const char *src, const char *path, int quiet, char *err, int errlen)
+{
+    char url[512], tmp[VFS_PATH + 8];
+    WgetOut o;
+    int r;
+    if (!http_expand_url(src, url, sizeof url)) { snprintf(err, (size_t)errlen, "bad URL %s", src); return 1; }
+    snprintf(tmp, sizeof tmp, "%s.part", path);
+    if (!(o.f = vfs_open(tmp, "w"))) { snprintf(err, (size_t)errlen, "cannot create %s: %s", tmp, vfs_error()); return 1; }
+    o.failed = 0;
+    o.quiet = quiet;
+    o.lastw = 0;
+    r = http_get(url, wget_sink, &o, wget_progress, &o, g_net.download_limit, err, errlen);
+    vfs_close(o.f);
+    if (o.lastw) con_puts("\n");
+    if (r >= 200 && r < 300 && !o.failed) {
+        vfs_remove(path);
+        if (vfs_rename(tmp, path)) return 0;
+        snprintf(err, (size_t)errlen, "cannot rename to %s: %s", path, vfs_error());
+    } else if (o.failed) snprintf(err, (size_t)errlen, "cannot write %s (disk full?)", tmp);
+    vfs_remove(tmp);
+    return 1;
+}
+
+typedef struct { char *buf; int len, cap; } MemOut;
+
+static int mem_sink(void *ctx, const void *data, int n)
+{
+    MemOut *m = ctx;
+    if (m->len + n > m->cap) return -1;
+    memcpy(m->buf + m->len, data, (size_t)n);
+    m->len += n;
+    return 0;
+}
+
+char *net_fetch_mem(const char *src, int max, int *len, char *err, int errlen)
+{
+    char url[512];
+    MemOut m;
+    int r;
+    if (!http_expand_url(src, url, sizeof url)) { snprintf(err, (size_t)errlen, "bad URL %s", src); return 0; }
+    if (!(m.buf = malloc((size_t)max + 1))) { snprintf(err, (size_t)errlen, "out of memory"); return 0; }
+    m.len = 0;
+    m.cap = max;
+    r = http_get(url, mem_sink, &m, 0, 0, 0, err, errlen);
+    if (r < 200 || r >= 300) {
+        if (r >= 200) snprintf(err, (size_t)errlen, "too big (over %d KB)", max / 1024);
+        free(m.buf);
+        return 0;
+    }
+    m.buf[m.len] = 0;
+    if (len) *len = m.len;
+    return m.buf;
+}
+
+/* date ------------------------------------------------------------------ */
+
+static const char *const wdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+static void show_date(void)
+{
+    uint32_t now = wc_now();
+    char t[32], z[16];
+    wc_tm tm;
+    if (!now) {
+        con_puts("The time is not set.\n");
+        if (net_supported()) con_puts("Join Wi-Fi (it is set from the network), or: date sync\n");
+        con_puts("Set it by hand: date set 2026-12-03 14:05\n");
+        return;
+    }
+    wc_local(now, &tm);
+    wc_format(t, sizeof t, now);
+    wc_zone_name(z, sizeof z, now);
+    con_printf("%s %s %s%s\n", wdays[tm.wday], t, z, wc_in_dst(now) ? " (summer time)" : "");
+    if (wc_source() == WC_NTP) {
+        uint32_t a = wc_age();
+        if (a < 120) con_printf("(from %s, %u s ago)\n", g_net.ntp_server, (unsigned)a);
+        else if (a < 7200) con_printf("(from %s, %u min ago)\n", g_net.ntp_server, (unsigned)(a / 60));
+        else con_printf("(from %s, %u h ago)\n", g_net.ntp_server, (unsigned)(a / 3600));
+    } else con_printf("(%s)\n", wc_source_name());
+}
+
+int c_date(int argc, char **argv)
+{
+    if (argc < 2) { show_date(); return 0; }
+    if (!strcmp(argv[1], "sync")) {
+        char err[120];
+        const char *srv = argc > 2 ? argv[2] : g_net.ntp_server;
+        int r;
+        if (!need_net("date")) return 1;
+        con_printf("asking %s...\n", srv);
+        con_flush();
+        if ((r = sntp_sync(srv, g_net.timeout * 1000 < 9000 ? g_net.timeout * 1000 : 9000, err, sizeof err)) != NET_OK) {
+            con_printf("date: %s\n", err);
+            return 1;
+        }
+        show_date();
+        return 0;
+    }
+    if (!strcmp(argv[1], "utc")) {
+        char t[32];
+        wc_tm tm;
+        uint32_t now = wc_now();
+        if (!now) { show_date(); return 1; }
+        wc_split(now, &tm);
+        snprintf(t, sizeof t, "%04d-%02d-%02d %02d:%02d:%02d", tm.year, tm.mon, tm.day, tm.hour, tm.min, tm.sec);
+        con_printf("%s %s UTC  (%u)\n", wdays[tm.wday], t, (unsigned)now);
+        return 0;
+    }
+    if (!strcmp(argv[1], "set") && argc > 2) {
+        int y, mo, d, h = 0, mi = 0, se = 0, n;
+        const char *tm = argc > 3 ? argv[3] : 0;
+        uint32_t now = wc_now();
+        if (sscanf(argv[2], "%d-%d-%d", &y, &mo, &d) == 3) {
+            if (tm && sscanf(tm, "%d:%d:%d", &h, &mi, &se) < 2) goto bad;
+        } else if ((n = sscanf(argv[2], "%d:%d:%d", &h, &mi, &se)) >= 2 && now) {
+            wc_tm t;
+            wc_local(now, &t);
+            y = t.year; mo = t.mon; d = t.day;
+        } else goto bad;
+        if (y < 2000 || y > 2105 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59 || h < 0 || mi < 0 || se < 0) goto bad;
+        wc_set(wc_from_local(y, mo, d, h, mi, se), WC_MANUAL);
+        show_date();
+        return 0;
+    bad:
+        con_puts("usage: date set YYYY-MM-DD [HH:MM[:SS]] | date set HH:MM[:SS]\n");
+        return 1;
+    }
+    if (!strcmp(argv[1], "zone") && argc > 2) {
+        char *a[4] = {"net", "set", "timezone", argv[2]};
+        if (c_net(4, a)) return 1;
+        if (argc > 3) { char *b[4] = {"net", "set", "dst", argv[3]}; if (c_net(4, b)) return 1; }
+        show_date();
+        return 0;
+    }
+    con_puts("usage: date | date sync [SERVER] | date set YYYY-MM-DD [HH:MM[:SS]] | date utc\n"
+             "       date zone HOURS [us|eu|none]   (e.g. date zone -5 us)\n");
+    return 1;
 }

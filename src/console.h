@@ -53,6 +53,13 @@ void con_unget(int k);
 int  con_poll_break(void);          /* 1 if Ctrl+C / BREAK was pressed */
 void con_bell(void);
 
+/* for the web IDE (httpd.c): every byte written goes to con_tee too;
+ * con_idle_hook runs while a program polls the keyboard or the break
+ * key; con_request_break makes the next con_poll_break() return 1 */
+extern void (*con_tee)(const char *s, int n);
+extern void (*con_idle_hook)(void);
+void con_request_break(void);
+
 #define ATTR(fg, bg) ((((bg) & 15) << 4) | ((fg) & 15))
 
 extern const uint16_t con_palette[16];

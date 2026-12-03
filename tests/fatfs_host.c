@@ -10,6 +10,10 @@
 static FILE *img;
 static uint32_t nsect;
 int sd_init(void) { return img != 0; }
+/* the clock (wallclock.c): not known here, so files get the fixed date */
+int wc_valid(void) { return 0; }
+uint32_t wc_now(void) { return 0; }
+void wc_local(uint32_t utc, void *tm) { (void)utc; (void)tm; }
 int sd_ready(void) { return img != 0; }
 int sd_is_hc(void) { return 1; }
 void sd_deinit(void) { }

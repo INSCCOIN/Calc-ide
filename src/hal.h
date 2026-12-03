@@ -39,6 +39,7 @@ int      hal_safe_mode(void);           /* Esc held at power-on */
 int      hal_batch(void);               /* scripted host run (tests) */
 uint32_t hal_millis(void);
 uint64_t hal_micros(void);
+uint32_t hal_host_time(void);           /* PC build: the PC's clock (UTC); device: 0 */
 void     hal_sleep_ms(int ms);
 
 int  hal_key(void);                     /* -1 if nothing is waiting */
@@ -102,6 +103,12 @@ int         hal_pf_page_size(void);
 const void *hal_pf_read(int page);
 int         hal_pf_write(int page, const void *data, int len);
 int         hal_pf_erase(int page);
+
+/* firmware update (update.c): the variant this is ("rp2350w",
+ * "rp2350w-sdboot", "pc", ...), and installing a downloaded .bin.
+ * hal_fw_install returns only on failure (it restarts on success). */
+const char *hal_fw_variant(void);
+int  hal_fw_install(const char *path, char *err, int errlen);
 
 /* SD card */
 int  hal_sd_present(void);

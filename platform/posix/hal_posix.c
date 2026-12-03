@@ -7,6 +7,7 @@
  */
 #define _DEFAULT_SOURCE
 #include "hal.h"
+#include "vfs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,6 +88,30 @@ void hal_init(void)
 
 uint32_t hal_millis(void) { return (uint32_t)((now_us() - t_start) / 1000u); }
 uint64_t hal_micros(void) { return now_us() - t_start; }
+uint32_t hal_host_time(void) { return getenv("CALCIDE_NOCLOCK") ? 0 : (uint32_t)time(0); }
+
+const char *hal_fw_variant(void) { return "pc"; }
+
+/* the PC build cannot flash a Pico; for the tests, CALCIDE_FW_OUT names a
+ * file that receives the image instead */
+int hal_fw_install(const char *path, char *err, int errlen)
+{
+    const char *to = getenv("CALCIDE_FW_OUT");
+    vfile *in;
+    FILE *out;
+    char buf[4096];
+    int n;
+    if (!to) { snprintf(err, (size_t)errlen, "the PC build cannot install firmware (it is saved in %s)", path); return 1; }
+    if (!(in = vfs_open(path, "r"))) { snprintf(err, (size_t)errlen, "cannot open %s", path); return 1; }
+    if (!(out = fopen(to, "wb"))) { vfs_close(in); snprintf(err, (size_t)errlen, "cannot write %s", to); return 1; }
+    while ((n = vfs_read(in, buf, sizeof buf)) > 0) fwrite(buf, 1, (size_t)n, out);
+    vfs_close(in);
+    fclose(out);
+    printf("[firmware installed to %s; restarting]\n", to);
+    fflush(stdout);
+    exit(0);
+}
+
 void hal_sleep_ms(int ms) { if (ms > 0) usleep((useconds_t)ms * 1000u); }
 
 /* ------------------------------------------------------------------ */

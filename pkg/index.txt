@@ -1,0 +1,26 @@
+# CalcIDE package index - made by tools/make_pkg_index.py, do not edit
+# one block per package; pkg/NAME/ holds its files
+
+name: bigclock
+version: 1.0
+desc: A big digital clock (uses the network clock)
+files: bigclock.c
+run: bigclock.c
+
+name: rpn
+version: 1.0
+desc: A reverse Polish notation calculator
+files: rpn.c
+run: rpn.c
+
+name: snake
+version: 1.0
+desc: Snake: steer with the arrow keys, eat to grow
+files: snake.c
+run: snake.c
+
+name: weather
+version: 1.0
+desc: Weather from wttr.in: weather [PLACE]
+files: weather.c
+run: weather.c

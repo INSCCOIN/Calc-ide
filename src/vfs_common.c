@@ -117,3 +117,36 @@ int vfs_save(const char *path, const void *data, int len)
     if (vfs_close(f) != 0) return 0;
     return put == len;
 }
+
+int vfs_copy(const char *from, const char *to)
+{
+    vfile *a, *b;
+    char *buf;
+    int n, ok = 1;
+    if (!(buf = malloc(4096))) return 0;
+    if (!(a = vfs_open(from, "r"))) { free(buf); return 0; }
+    if (!(b = vfs_open(to, "w"))) { vfs_close(a); free(buf); return 0; }
+    while ((n = vfs_read(a, buf, 4096)) > 0)
+        if (vfs_write(b, buf, n) != n) { ok = 0; break; }
+    if (n < 0) ok = 0;
+    vfs_close(a);
+    if (vfs_close(b) != 0) ok = 0;
+    free(buf);
+    if (!ok) vfs_remove(to);
+    return ok;
+}
+
+int vfs_mkdirs(const char *dir)
+{
+    char p[VFS_PATH], *s;
+    int isdir = 0;
+    if (!vfs_resolve(dir, p)) return 0;
+    for (s = p + 1; *s; s++)
+        if (*s == '/') {
+            *s = 0;
+            if (!(p[1] == ':' && !p[2]) && !vfs_stat(p, 0, 0)) vfs_mkdir(p);
+            *s = '/';
+        }
+    if (vfs_stat(p, &isdir, 0)) return isdir;
+    return vfs_mkdir(p);
+}

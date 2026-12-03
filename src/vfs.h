@@ -68,5 +68,7 @@ const char *vfs_basename(const char *p);
 /* whole-file helpers */
 char  *vfs_load(const char *path, int *len, int extra);  /* malloc'd, NUL terminated */
 int    vfs_save(const char *path, const void *data, int len);
+int    vfs_copy(const char *from, const char *to);  /* 1 if it worked */
+int    vfs_mkdirs(const char *dir);                 /* mkdir -p */
 
 #endif

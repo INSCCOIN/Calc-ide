@@ -1,11 +1,14 @@
-# Wireless on the PicoCalc (CalcIDE 0.4)
+# Wireless on the PicoCalc (CalcIDE 0.5)
 
-CalcIDE 0.4 can use Wi-Fi when the PicoCalc has a **Raspberry Pi Pico 2 W** in it. The 2W's RP2350 chip has a CYW43439 radio. With it you can:
+CalcIDE can use Wi-Fi when the PicoCalc has a **Raspberry Pi Pico 2 W** in it. The 2W's RP2350 chip has a CYW43439 radio. With it you can:
 
 - join Wi-Fi networks, and save them on the SD card;
 - `ping` hosts;
 - download files with `wget`, over HTTP or HTTPS, including straight from GitHub;
-- open a **web file manager** (`httpd`) and manage the SD card from any browser;
+- open a **web file manager and IDE** (`httpd`): manage the SD card, and write, compile and run programs from any browser;
+- install programs with the **package manager** (`pkg`);
+- **update CalcIDE itself** over Wi-Fi (`update`);
+- keep the **date and time** from the network (`date`);
 - copy files with **wireless `xfer`**, using the same tool as USB transfer;
 - use the network from **your own C programs**: TCP, HTTPS, UDP, ping and HTTP downloads.
 
@@ -19,6 +22,10 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 - [ping](#ping)
 - [wget: downloads](#wget-downloads)
 - [httpd: the web file manager](#httpd-the-web-file-manager)
+- [The web IDE](#the-web-ide)
+- [pkg: packages](#pkg-packages)
+- [update: new firmware over Wi-Fi](#update-new-firmware-over-wi-fi)
+- [date: the network clock](#date-the-network-clock)
 - [xfer wifi: wireless file transfer](#xfer-wifi-wireless-file-transfer)
 - [Networking from C](#networking-from-c)
 - [Security notes](#security-notes)
@@ -27,7 +34,7 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 
 ## Getting started
 
-1. Flash **`dist/calcide-0.4-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.4-rp2350w-sdboot.bin` instead.
+1. Flash **`dist/calcide-0.5-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.5-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
 2. On first boot CalcIDE creates `/bin/wireless/` on the SD card, with the settings file and the trusted certificates.
 3. Look for networks, then join one:
 
@@ -73,6 +80,12 @@ The settings in `net.cfg`:
 | `ping_count` | `4` | Pings sent by `ping HOST`. |
 | `hostname` | `picocalc` | The name the PicoCalc gives the router. |
 | `github_branch` | `HEAD` | The branch `gh:` URLs use. `HEAD` means the repository's default branch. |
+| `ntp` | `1` | Set the clock from the network after joining Wi-Fi. |
+| `ntp_server` | `pool.ntp.org` | The time server (`host` or `host:port`). |
+| `timezone` | `0` | Hours from UTC: `-5`, `+1`, `+5:30`. `date zone` sets it too. |
+| `dst` | `none` | Daylight saving: `us`, `eu` or `none`. |
+| `pkg_repo` | `gh:INSCCOIN/Calc-ide/pkg` | Where `pkg` finds packages: `gh:USER/REPO/FOLDER`, or any `http://` / `https://` address. |
+| `update_url` | `gh:INSCCOIN/Calc-ide/dist` | Where `update` finds `latest.txt` and the firmware. |
 
 `net` on its own shows the settings. `net reload` re-reads the files after you've edited them, and `net defaults` puts every setting back to its default.
 
@@ -140,13 +153,13 @@ HTTPS uses TLS 1.2 (mbedTLS). The server's certificate chain and its host name a
 
 If a site says `certificate not trusted: unknown issuer`, add its root certificate to `certs.pem`.
 
-The PicoCalc has no clock that keeps time while it's off, so certificate **dates** are not checked. The chain and the host name are.
+Certificate **dates** are checked once the clock has been set (from the network, or with `date set`). Until then they're skipped, because the PicoCalc has no clock that keeps time while it's off. The chain and the host name are always checked. If a site says `certificate has expired` or `is not valid yet`, check the time with `date`.
 
 ## httpd: the web file manager
 
 ```
 /> httpd
-Web file manager is on. In a browser open
+Web file manager and IDE are on. In a browser open
   http://192.168.1.40/
 PIN: 482915
 Press any key here to stop.
@@ -162,6 +175,89 @@ Open that address in a browser on any phone, tablet or computer on the same netw
 - **rename** and **delete** files and folders (a folder is deleted with everything in it).
 
 The PicoCalc's screen shows each upload and change. Press any key on the PicoCalc to stop the server. `httpd 8080` uses another port; the usual one is `httpd_port`.
+
+## The web IDE
+
+In the file list, **Code** opens a `.c` file in the IDE, and **New file** starts a new program from a small template. The editor has line numbers. Tab inserts four spaces, and Enter keeps the indentation (one more level after `{`).
+
+| Button | Key | What it does |
+|---|---|---|
+| Save | Ctrl+S | Saves the file to the SD card. |
+| Compile | Ctrl+B | Saves, then compiles. The compiler's output appears in the panel below. On an error, the editor jumps to the line and marks its number in red. |
+| Run | Ctrl+Enter | Saves, compiles if needed, and runs the program **on the PicoCalc**. Graphics and colours show on the PicoCalc's screen. The text output also appears in the browser. |
+| Stop | | Stops the running program, the same as the break key. |
+
+While a program runs, type into the box under the output and press Enter to send a line to it, as if typed on the PicoCalc. The PicoCalc's own keyboard works too. The output panel follows the program until it ends and shows its exit code. `.cbc` files have a **Run** button in the file list.
+
+While a program runs, only the IDE's output, input and Stop requests work; file changes wait until it ends. The browser keeps at most the last 16 KB of output.
+
+## pkg: packages
+
+Packages are programs, with any data files they need, that CalcIDE downloads and installs for you.
+
+```
+/> pkg list
+  bigclock     1.0    A big digital clock (uses the network clock)
+  rpn          1.0    A reverse Polish notation calculator
+  snake        1.0    Snake: steer with the arrow keys, eat to grow
+  weather      1.0    Weather from wttr.in: weather [PLACE]
+(* installed, ^ newer version available)
+/> pkg install snake
+installing snake 1.0
+  snake.c
+  compiling snake.c: ok, 210 ms, 31 KB
+  type 'snake' to run it
+/> snake
+```
+
+| Command | What it does |
+|---|---|
+| `pkg list`, `pkg installed` | All packages, or the installed ones. `*` = installed, `^` = a newer version is available. |
+| `pkg search WORD`, `pkg info NAME` | Search names and descriptions; show one package. |
+| `pkg install NAME...` | Install (and anything it needs). Files go to `/pkg/NAME/`. The main program is compiled to `/bin/NAME.cbc`, so its name works as a command. |
+| `pkg remove NAME...` | Uninstall. |
+| `pkg update` | Download the package list again, and show which installed packages have new versions. |
+| `pkg upgrade [NAME]` | Install the new versions. |
+
+The list is kept in `/bin/pkg/index.txt`, and what's installed in `/bin/pkg/installed.txt`. Packages come from the [`pkg/` folder of the CalcIDE repository](pkg/). To use another repository, `net set pkg_repo gh:USER/REPO/FOLDER` (or an `https://` address). [pkg/README.md](pkg/README.md) explains how to make a package.
+
+## update: new firmware over Wi-Fi
+
+```
+/> update
+This is CalcIDE 0.5 (rp2350w). Checking gh:INSCCOIN/Calc-ide/dist...
+CalcIDE 0.6 is available.
+Download it? (y/n) y
+[##############################] 950 KB 410 KB/s
+Downloaded and checked /bin/update/calcide-0.6-rp2350w.bin.
+Install it now? CalcIDE restarts when it is done. (y/n) y
+writing 950 KB to spare flash...............
+Installing. Do not switch off; it restarts in about 20 s.
+```
+
+`update` reads `latest.txt` from `update_url` (by default, `dist/` in the CalcIDE repository on GitHub). It picks the firmware file for your board and build, downloads it to `/bin/update/`, and checks its size and SHA-256. Then:
+
+- **Stand-alone (`.uf2`) build:** the new firmware is first written to spare flash and checked there. Only then is it copied over the running firmware, and CalcIDE restarts. The page file and the SD card are not touched. **Don't switch off during the last ~20 seconds.** If that happens, flash the `.uf2` by hand with BOOTSEL, as on the first install.
+- **SD boot launcher build:** the new `-sdboot.bin` replaces CalcIDE's `.bin` in the launcher's apps folder (it looks in `/pico2-apps`, `/pico1-apps`, `/apps` and `/`). Type `exit` and pick it in the menu.
+
+`update check` only reports. `update -y` doesn't ask. `update file NAME.bin` installs a firmware file that's already on the SD card, for example one copied there from a PC. That works on every board, without Wi-Fi.
+
+## date: the network clock
+
+When the Pico 2 W joins Wi-Fi, CalcIDE asks a time server (`pool.ntp.org`) for the time, then again every 6 hours. The clock keeps running until the power goes off.
+
+```
+/> date zone -5 us
+Wed 2026-12-02 20:30:17 UTC-5
+(from pool.ntp.org, 12 s ago)
+/> date
+Wed 2026-12-02 20:30:21 UTC-5
+(from pool.ntp.org, 16 s ago)
+```
+
+`date sync` asks again now. `date set 2026-12-03 14:05` sets the time by hand, and works offline and on boards without Wi-Fi. `date utc` shows UTC and Unix seconds. Time zones are `-12` to `+14` hours, with `:30` or `:45` where needed. The daylight saving rules are `us` (second Sunday of March to first Sunday of November) and `eu` (last Sunday of March to last Sunday of October).
+
+Once the time is known, files on the SD card get real dates, and HTTPS checks certificate dates. In C, `time(0)` gives Unix time, `date_now(v)` gives the local date and time, and `date_str(buf)` gives it as text. `pkg install bigclock` shows a big clock.
 
 ## xfer wifi: wireless file transfer
 
@@ -232,6 +328,9 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 - **Wi-Fi passwords are stored as plain text** in `/bin/wireless/networks.cfg`. Anyone with your SD card can read them. Use `wifi join NAME PASS --nosave` on networks you don't want stored.
 - **`httpd` and `xfer wifi` are off unless you start them**, and they stop when you press a key.
+- **The web IDE runs programs on the PicoCalc**, so anyone with the PIN can run code there. It is the same PIN as the file manager, which can already change every file.
+- **Packages are programs from the internet.** `pkg` installs from `pkg_repo` only (by default, this project's repository, over HTTPS). Only point `pkg_repo` at repositories you trust.
+- **`update` checks** that the firmware matches the size and SHA-256 in `latest.txt`, which comes over HTTPS from `update_url`. It also refuses files built for another chip, and SD-launcher images on the `.uf2` build.
 - **Every session gets a new random 6-digit PIN**, shown only on the PicoCalc's screen. Wrong PINs slow down further guesses.
 - **Their traffic is plain HTTP and TCP**: the PIN and your files are not encrypted on the network. Use them on networks you trust, such as your home network, not public Wi-Fi.
 - **`tls_verify 0`** turns off HTTPS certificate checks for every download. Leave it on unless you're testing your own server.
@@ -252,7 +351,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.4-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.5-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".
@@ -266,3 +365,11 @@ CalcIDE's networking is tested on the PC build, against real sockets and local w
 12. `run /calcide/examples/chatserver.c`, then `telnet ADDRESS 2323` from a PC.
 13. `wifi off`, then `wget gh:INSCCOIN/Calc-ide/README.md` again: it should join a saved network by itself.
 14. Reboot, and repeat 5: the saved network should be joined automatically.
+
+New in 0.5:
+
+15. After `wifi join`: `date` should show the right time in UTC. Then `date zone -5 us` (or your zone): the local time should be right.
+16. `pkg list`, then `pkg install snake`, then `snake`. Afterwards, `pkg remove snake`.
+17. `pkg install weather`, then `weather` and `weather London`.
+18. `httpd`, then in the browser: **New file** `test.c`, **Run**. You should see "Hello from the PicoCalc!" in the browser. Then put an error in it and **Compile**: the line should be marked. After `pkg install rpn`, open `/pkg/rpn/rpn.c` in the browser, press **Run**, and type `3 4 +` into the input box.
+19. `update check`: it should say you have the newest version. Once 0.5 is on GitHub's default branch, this reads `dist/latest.txt` there.

@@ -109,6 +109,10 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "net_test.py")], capture_output=True, timeout=300)
     report(r.returncode == 0, "network: wget, https, httpd, xfer wifi", (r.stdout + r.stderr).decode()[-3000:])
 
+    # 0.5: clock (NTP), pkg, update, web IDE
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v05_test.py")], capture_output=True, timeout=400)
+    report(r.returncode == 0, "0.5: date/NTP, pkg, update, web IDE", (r.stdout + r.stderr).decode()[-3000:])
+
     # every song's channels are the same length
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "songcheck.py")] +
                        sorted(glob.glob(os.path.join(ROOT, "songs", "*.song"))), capture_output=True)

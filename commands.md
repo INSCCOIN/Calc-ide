@@ -15,6 +15,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 - [Programming](#programming)
 - [The page file: pf](#the-page-file-pf)
 - [Wireless (Pico 2 W)](#wireless-pico-2-w)
+- [Date and time](#date-and-time)
 - [Shell conveniences](#shell-conveniences)
 - [Settings: set](#settings-set)
 
@@ -344,8 +345,30 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `net reload` / `net defaults` | Re-reads the files / puts every setting back to its default. |
 | `ping HOST [-c N]` | Pings a host; `-c 0` keeps going until a key is pressed. |
 | `wget URL [FILE] [-q] [--limit KB/s]` | Downloads over HTTP or HTTPS. URL may be `gh:USER/REPO/PATH` (or `gh:USER/REPO@BRANCH/PATH`). FILE `-` prints the download on the screen. |
-| `httpd [PORT]` | Web file manager for the SD card; open the address it shows and type its PIN. Any key stops it. |
+| `httpd [PORT]` | Web file manager and web IDE for the SD card; open the address it shows and type its PIN. **Code** opens a `.c` file in the editor, which has Compile, Run (on the PicoCalc, output in the browser), input and Stop. Any key on the PicoCalc stops the server when no program is running. |
 | `xfer wifi` | File transfer over Wi-Fi, for `calcxfer.py wifi:ADDRESS`, with a PIN. |
+| `pkg list` / `pkg installed` | Packages in the repository (`*` installed, `^` newer version available) / only the installed ones. |
+| `pkg search WORD` / `pkg info NAME` | Finds packages by name or description / shows one package's files, dependencies and status. |
+| `pkg install NAME...` | Downloads to `/pkg/NAME/` (installing anything it `needs` first). Its main program is compiled to `/bin/NAME.cbc`, so you start it by typing `NAME`. |
+| `pkg remove NAME...` | Deletes `/pkg/NAME/` and `/bin/NAME.cbc`. |
+| `pkg update` / `pkg upgrade [NAME]` | Re-reads the package list (and shows which packages have updates) / installs the newer versions. |
+| `update` | Checks for new CalcIDE firmware, asks, downloads it, checks its SHA-256 and installs it. The `.uf2` build flashes itself and restarts. The SD boot build replaces its `.bin` in the launcher's apps folder. |
+| `update check` / `update -y` | Only reports whether there is a newer version / installs without asking. |
+| `update file X.bin` | Installs a firmware `.bin` from the SD card. This works on every board, even without Wi-Fi. |
+
+## Date and time
+
+The PicoCalc has no battery-backed clock. On the Pico 2 W, the time is set from the network every time Wi-Fi joins (and again every 6 hours). On other boards, or offline, use `date set`. The time keeps running until the power goes off.
+
+| Command | What it does |
+|---|---|
+| `date` | The local date and time, with the time zone and where the time came from. |
+| `date sync [SERVER]` | Sets the clock now from a time server (`ntp_server` in net.cfg, default `pool.ntp.org`). |
+| `date set YYYY-MM-DD [HH:MM[:SS]]` / `date set HH:MM[:SS]` | Sets the clock by hand, in local time. |
+| `date zone HOURS [us\|eu\|none]` | The time zone and daylight saving rule, saved in net.cfg: `date zone -5 us` (New York), `date zone 0 eu` (London), `date zone +1 eu` (Paris), `date zone +5:30` (India). |
+| `date utc` | The time in UTC and as Unix seconds. |
+
+C programs: `time(0)` returns Unix time once the clock is set (seconds since power-on before that). `date_now(v)` fills `int v[8]` with year, month, day, hour, minute, second, weekday (0 = Sunday) and day of the year, in local time, and returns 0 if the time is not known. `date_str(buf)` writes `"2026-12-03 14:05:09"` into a 20-byte buffer.
 
 ## Shell conveniences
 

@@ -1,6 +1,7 @@
 /* tls.c - HTTPS over net.h with mbedTLS 2.28 (see tls.h). */
 #include <stdint.h>
 #include "tls.h"
+#include "wallclock.h"
 #include "net.h"
 #include "netcfg.h"
 #include "vfs.h"
@@ -100,6 +101,14 @@ static void why(int r, char *err, int errlen, const char *what)
     snprintf(err, (size_t)errlen, "%s: %s", what, t);
 }
 
+/* the dates on a certificate mean nothing until the clock is set */
+static int check_dates(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
+{
+    (void)ctx; (void)crt; (void)depth;
+    if (!wc_valid()) *flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
+    return 0;
+}
+
 tls_conn *tls_open(int sock, const char *host, int verify, char *err, int errlen)
 {
     tls_conn *c;
@@ -124,7 +133,7 @@ tls_conn *tls_open(int sock, const char *host, int verify, char *err, int errlen
     mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
     mbedtls_ssl_conf_rng(&c->conf, mbedtls_ctr_drbg_random, &drbg);
     mbedtls_ssl_conf_authmode(&c->conf, verify ? MBEDTLS_SSL_VERIFY_REQUIRED : MBEDTLS_SSL_VERIFY_NONE);
-    if (verify) mbedtls_ssl_conf_ca_chain(&c->conf, &cas, 0);
+    if (verify) { mbedtls_ssl_conf_ca_chain(&c->conf, &cas, 0); mbedtls_ssl_conf_verify(&c->conf, check_dates, 0); }
     mbedtls_ssl_conf_read_timeout(&c->conf, (uint32_t)c->timeout);
     if ((r = mbedtls_ssl_setup(&c->ssl, &c->conf)) || (r = mbedtls_ssl_set_hostname(&c->ssl, host))) {
         why(r, err, errlen, "TLS setup (out of memory?)");
@@ -138,6 +147,9 @@ tls_conn *tls_open(int sock, const char *host, int verify, char *err, int errlen
             uint32_t f = mbedtls_ssl_get_verify_result(&c->ssl);
             if (f & MBEDTLS_X509_BADCERT_CN_MISMATCH)
                 snprintf(err, (size_t)errlen, "certificate is for a different host name than %s", host);
+            else if (f & (MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE))
+                snprintf(err, (size_t)errlen, "certificate %s (is the clock right? see: date)",
+                         f & MBEDTLS_X509_BADCERT_EXPIRED ? "has expired" : "is not valid yet");
             else
                 snprintf(err, (size_t)errlen, "certificate not trusted: unknown issuer (add its root to %s, or net set tls_verify 0)", NET_CERTS);
         } else if (r == MBEDTLS_ERR_SSL_TIMEOUT) snprintf(err, (size_t)errlen, "TLS handshake timed out");

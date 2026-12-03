@@ -214,8 +214,15 @@ static void put_raw(int c)
 
 static void put_char(int c);
 
+void (*con_tee)(const char *s, int n);
+void (*con_idle_hook)(void);
+static int break_req;
+
+void con_request_break(void) { break_req = 1; }
+
 void con_putc(int c)
 {
+    if (con_tee) { char ch = (char)c; con_tee(&ch, 1); }
     if (mirror) {
         if (c == '\n') hal_serial_write("\r\n", 2);
         else { char ch = (char)c; hal_serial_write(&ch, 1); }
@@ -261,6 +268,7 @@ static void put_char(int c)
 void con_write(const char *s, int n)
 {
     int i;
+    if (con_tee && n > 0) con_tee(s, n);
     if (mirror) {
         /* the serial side wants CR LF */
         int start = 0;
@@ -381,6 +389,7 @@ int con_inkey(void)
 {
     int k = kq_pop();
     if (k >= 0) return k;
+    if (con_idle_hook) { con_idle_hook(); if ((k = kq_pop()) >= 0) return k; }
     k = hal_key();
     if (k >= 0) key_click();
     return k;
@@ -390,6 +399,7 @@ int con_kbhit(void)
 {
     int k;
     if (kq_head != kq_tail) return 1;
+    if (con_idle_hook) { con_idle_hook(); if (kq_head != kq_tail) return 1; }
     k = hal_key();
     if (k < 0) return 0;
     key_click();
@@ -399,6 +409,8 @@ int con_kbhit(void)
 
 int con_poll_break(void)
 {
+    if (con_idle_hook) con_idle_hook();
+    if (break_req) { break_req = 0; return 1; }
     return hal_poll_break(conf_is_break, kq_push);
 }
 

@@ -4,7 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=0.4
+V=0.5
+NOTES="Network clock (date), package manager (pkg), web IDE, firmware update over Wi-Fi (update)"
 mkdir -p dist
 build() {   # dir board sdboot
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCALCIDE_SDBOOT="$3" -DCMAKE_BUILD_TYPE=Release >/dev/null
@@ -22,6 +23,20 @@ cp build-pico2w-sdboot/calcide.bin dist/calcide-$V-rp2350w-sdboot.bin
 cp build-pico/calcide.uf2         dist/calcide-$V-rp2040.uf2
 cp build-pico2-sdboot/calcide.bin dist/calcide-$V-rp2350-sdboot.bin
 cp build-pico-sdboot/calcide.bin  dist/calcide-$V-rp2040-sdboot.bin
+# plain images for `update` (it flashes them itself)
+cp build-pico2/calcide.bin        dist/calcide-$V-rp2350.bin
+cp build-pico2w/calcide.bin       dist/calcide-$V-rp2350w.bin
+cp build-pico/calcide.bin         dist/calcide-$V-rp2040.bin
+# the list `update` reads: version, then variant file size sha256
+{
+    echo "# CalcIDE firmware for the update command (made by tools/make_dist.sh)"
+    echo "version $V"
+    echo "notes $NOTES"
+    for v in rp2350w rp2350 rp2040 rp2350w-sdboot rp2350-sdboot rp2040-sdboot; do
+        f=calcide-$V-$v.bin
+        echo "file $v $f $(wc -c < dist/$f | tr -d ' ') $(sha256sum dist/$f | cut -d' ' -f1)"
+    done
+} > dist/latest.txt
 rm -f dist/calcide-$V.zip
 tmp=$(mktemp -d)
 git archive --format=tar --prefix=calcide-$V/ HEAD -- . ':!dist' | tar -x -C "$tmp"
