@@ -1,0 +1,595 @@
+/* net_cyw43.c - net.h on the Pico 2 W: the CYW43439 radio and lwIP.
+ *
+ * lwIP runs in the background (pico_cyw43_arch_lwip_threadsafe_background):
+ * its callbacks fill the per-handle queues below from a low-priority
+ * interrupt, and the blocking calls here take the lwIP lock, look, and
+ * sleep a millisecond between looks. The radio starts on first use.
+ */
+#include "net.h"
+#include "hal.h"
+#include <string.h>
+#include <stdio.h>
+#include "pico/cyw43_arch.h"
+#include "pico/time.h"
+#include "pico/rand.h"
+#include "lwip/tcp.h"
+#include "lwip/udp.h"
+#include "lwip/raw.h"
+#include "lwip/dns.h"
+#include "lwip/icmp.h"
+#include "lwip/inet_chksum.h"
+#include "lwip/prot/ip4.h"
+
+enum { S_FREE, S_TCP, S_LISTEN, S_UDP };
+#define MAX_PENDING 4
+#define MAX_UDPQ 4
+
+typedef struct {
+    int kind;
+    struct tcp_pcb *pcb;
+    struct udp_pcb *upcb;
+    struct pbuf *rx;                /* received, not read yet */
+    int rx_off;
+    volatile int closed, failed, connected;
+    int pending[MAX_PENDING];       /* listen: accepted handles */
+    volatile int npending;
+    struct { struct pbuf *p; uint32_t ip; uint16_t port; } uq[MAX_UDPQ];
+    volatile int uqn;
+} Sock;
+
+static Sock socks[NET_MAX_SOCKS];
+static int started, start_failed;
+static char hostname[32] = "picocalc";
+static char joined[33];             /* the network we are on */
+
+#define LOCK()   cyw43_arch_lwip_begin()
+#define UNLOCK() cyw43_arch_lwip_end()
+
+static int start(void)
+{
+    if (started) return 1;
+    if (start_failed) return 0;
+    if (cyw43_arch_init()) { start_failed = 1; return 0; }
+    cyw43_arch_enable_sta_mode();
+    started = 1;
+    return 1;
+}
+
+int net_supported(void) { return 1; }
+
+/* wait for cond() up to timeout_ms; 1 if it came true */
+static int wait_for(int (*cond)(void *), void *arg, int timeout_ms)
+{
+    uint32_t start_ms = hal_millis(), last_brk = start_ms;
+    for (;;) {
+        int r;
+        LOCK();
+        r = cond(arg);
+        UNLOCK();
+        if (r) return 1;
+        if ((int)(hal_millis() - start_ms) >= timeout_ms) return NET_ETIMEOUT;
+        if (hal_millis() - last_brk >= 50) {
+            last_brk = hal_millis();
+            if (net_break_check && net_break_check()) return NET_EBREAK;
+        }
+        sleep_ms(1);
+    }
+}
+
+static uint32_t ip_of(const ip_addr_t *a) { return lwip_ntohl(ip4_addr_get_u32(ip_2_ip4(a))); }
+static void to_ip(ip_addr_t *a, uint32_t ip) { IP4_ADDR(ip_2_ip4(a), ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255); IP_SET_TYPE(a, IPADDR_TYPE_V4); }
+
+/* ---- Wi-Fi ---------------------------------------------------------- */
+
+typedef struct { net_ap *out; int max, n; } ScanCtx;
+
+static int scan_cb(void *env, const cyw43_ev_scan_result_t *r)
+{
+    ScanCtx *s = env;
+    int i, len = r->ssid_len < 32 ? r->ssid_len : 32;
+    char name[33];
+    if (!len) return 0;                                 /* hidden network */
+    memcpy(name, r->ssid, (size_t)len);
+    name[len] = 0;
+    for (i = 0; i < s->n; i++)
+        if (!strcmp(s->out[i].ssid, name)) {            /* the same name on another radio: keep the strongest */
+            if (r->rssi > s->out[i].rssi) { s->out[i].rssi = r->rssi; s->out[i].channel = r->channel; }
+            return 0;
+        }
+    if (s->n >= s->max) return 0;
+    strcpy(s->out[s->n].ssid, name);
+    s->out[s->n].rssi = r->rssi;
+    s->out[s->n].channel = r->channel;
+    s->out[s->n].secure = r->auth_mode != 0;
+    s->n++;
+    return 0;
+}
+
+static int scan_done(void *a) { (void)a; return !cyw43_wifi_scan_active(&cyw43_state); }
+
+int net_wifi_scan(net_ap *out, int max, int timeout_ms)
+{
+    cyw43_wifi_scan_options_t opts;
+    ScanCtx s = {out, max, 0};
+    int r;
+    if (!start()) return NET_ENOTSUP;
+    memset(&opts, 0, sizeof opts);
+    LOCK();
+    r = cyw43_wifi_scan(&cyw43_state, &opts, &s, scan_cb);
+    UNLOCK();
+    if (r) return NET_EERR;
+    r = wait_for(scan_done, 0, timeout_ms);
+    if (r == NET_EBREAK) return r;
+    return s.n;
+}
+
+static int link_settled(void *a)
+{
+    int st = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+    *(int *)a = st;
+    return st == CYW43_LINK_UP || st == CYW43_LINK_FAIL || st == CYW43_LINK_NONET || st == CYW43_LINK_BADAUTH;
+}
+
+int net_wifi_join(const char *ssid, const char *pass, int timeout_ms)
+{
+    int st = 0, r;
+    if (!start()) return NET_ENOTSUP;
+    LOCK();
+    netif_set_hostname(&cyw43_state.netif[CYW43_ITF_STA], hostname);
+    UNLOCK();
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    if (cyw43_arch_wifi_connect_async(ssid, pass && *pass ? pass : 0,
+                                      pass && *pass ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN))
+        return NET_EERR;
+    r = wait_for(link_settled, &st, timeout_ms);
+    if (r == 1 && st == CYW43_LINK_UP) { snprintf(joined, sizeof joined, "%s", ssid); return NET_OK; }
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    if (r == NET_EBREAK) return r;
+    if (st == CYW43_LINK_BADAUTH) return NET_EAUTH;
+    if (st == CYW43_LINK_NONET) return NET_ENONET;
+    return r == NET_ETIMEOUT ? NET_ETIMEOUT : NET_EERR;
+}
+
+void net_wifi_leave(void)
+{
+    if (started) cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    joined[0] = 0;
+}
+
+int net_wifi_up(void)
+{
+    return started && cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
+}
+
+int net_wifi_info(char *ssid, uint32_t *ip, uint32_t *gw, int *rssi)
+{
+    struct netif *n;
+    int32_t rs = 0;
+    if (!net_wifi_up()) {
+        if (ssid) ssid[0] = 0;
+        if (ip) *ip = 0;
+        if (gw) *gw = 0;
+        if (rssi) *rssi = 0;
+        return 0;
+    }
+    n = &cyw43_state.netif[CYW43_ITF_STA];
+    if (ssid) strcpy(ssid, joined);
+    LOCK();
+    if (ip) *ip = lwip_ntohl(ip4_addr_get_u32(netif_ip4_addr(n)));
+    if (gw) *gw = lwip_ntohl(ip4_addr_get_u32(netif_ip4_gw(n)));
+    UNLOCK();
+    cyw43_wifi_get_rssi(&cyw43_state, &rs);
+    if (rssi) *rssi = (int)rs;
+    return 1;
+}
+
+void net_set_hostname(const char *name)
+{
+    snprintf(hostname, sizeof hostname, "%s", name && *name ? name : "picocalc");
+}
+
+/* ---- DNS ------------------------------------------------------------ */
+
+/* one lookup at a time; the context is static so that an answer arriving
+ * after a timeout lands somewhere harmless (and is matched by name) */
+static struct { volatile int done, ok; ip_addr_t addr; char name[DNS_MAX_NAME_LENGTH]; } dq;
+
+static void dns_cb(const char *name, const ip_addr_t *addr, void *arg)
+{
+    (void)arg;
+    if (!name || strcmp(name, dq.name)) return;        /* a stale answer */
+    if (addr) { dq.addr = *addr; dq.ok = 1; }
+    dq.done = 1;
+}
+
+static int dns_done(void *a) { (void)a; return dq.done; }
+
+int net_resolve(const char *host, uint32_t *ip, int timeout_ms)
+{
+    ip_addr_t addr;
+    err_t e;
+    int r;
+    if (net_parse_ip(host, ip)) return NET_OK;
+    if (!net_wifi_up()) return NET_ENOWIFI;
+    LOCK();
+    snprintf(dq.name, sizeof dq.name, "%s", host);
+    dq.done = dq.ok = 0;
+    e = dns_gethostbyname(host, &addr, dns_cb, 0);
+    UNLOCK();
+    if (e == ERR_OK) { *ip = ip_of(&addr); return NET_OK; }
+    if (e != ERR_INPROGRESS) return NET_ENOHOST;
+    r = wait_for(dns_done, 0, timeout_ms);
+    if (r != 1) return r == NET_EBREAK ? r : NET_ENOHOST;
+    if (!dq.ok) return NET_ENOHOST;
+    *ip = ip_of(&dq.addr);
+    return NET_OK;
+}
+
+/* ---- TCP ------------------------------------------------------------ */
+
+static int new_slot(int kind)
+{
+    int i;
+    for (i = 0; i < NET_MAX_SOCKS; i++)
+        if (socks[i].kind == S_FREE) {
+            memset(&socks[i], 0, sizeof socks[i]);
+            socks[i].kind = kind;
+            return i;
+        }
+    return NET_EFULL;
+}
+
+static Sock *get(int h, int kind)
+{
+    if (h < 0 || h >= NET_MAX_SOCKS || socks[h].kind == S_FREE) return 0;
+    if (kind >= 0 && socks[h].kind != kind) return 0;
+    return &socks[h];
+}
+
+static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
+{
+    Sock *s = arg;
+    (void)pcb; (void)err;
+    if (!s) { if (p) pbuf_free(p); return ERR_OK; }
+    if (!p) { s->closed = 1; return ERR_OK; }
+    if (s->rx) pbuf_cat(s->rx, p); else s->rx = p;
+    return ERR_OK;
+}
+
+static void on_err(void *arg, err_t err)
+{
+    Sock *s = arg;
+    (void)err;
+    if (!s) return;
+    s->pcb = 0;                 /* lwIP has freed it */
+    s->failed = 1;
+    s->closed = 1;
+}
+
+static err_t on_connected(void *arg, struct tcp_pcb *pcb, err_t err)
+{
+    Sock *s = arg;
+    (void)pcb;
+    if (err == ERR_OK) s->connected = 1; else s->failed = 1;
+    return ERR_OK;
+}
+
+static void attach(Sock *s, struct tcp_pcb *pcb)
+{
+    s->pcb = pcb;
+    tcp_arg(pcb, s);
+    tcp_recv(pcb, on_recv);
+    tcp_err(pcb, on_err);
+    tcp_nagle_disable(pcb);
+}
+
+static int conn_settled(void *a) { Sock *s = a; return s->connected || s->failed; }
+
+int net_connect(uint32_t ip, int port, int timeout_ms)
+{
+    ip_addr_t addr;
+    struct tcp_pcb *pcb;
+    int h, r;
+    err_t e;
+    if (!net_wifi_up()) return NET_ENOWIFI;
+    LOCK();
+    h = new_slot(S_TCP);
+    if (h < 0) { UNLOCK(); return h; }
+    pcb = tcp_new_ip_type(IPADDR_TYPE_V4);
+    if (!pcb) { socks[h].kind = S_FREE; UNLOCK(); return NET_EFULL; }
+    attach(&socks[h], pcb);
+    to_ip(&addr, ip);
+    e = tcp_connect(pcb, &addr, (u16_t)port, on_connected);
+    UNLOCK();
+    if (e != ERR_OK) { net_close(h); return NET_EERR; }
+    r = wait_for(conn_settled, &socks[h], timeout_ms);
+    if (r != 1 || socks[h].failed) { net_close(h); return r == 1 ? NET_EERR : r; }
+    return h;
+}
+
+static err_t on_accept(void *arg, struct tcp_pcb *npcb, err_t err)
+{
+    Sock *l = arg;
+    int h;
+    if (err != ERR_OK || !npcb) return ERR_VAL;
+    if (l->npending >= MAX_PENDING || (h = new_slot(S_TCP)) < 0) { tcp_abort(npcb); return ERR_ABRT; }
+    attach(&socks[h], npcb);
+    socks[h].connected = 1;
+    l->pending[l->npending++] = h;
+    return ERR_OK;
+}
+
+int net_listen(int port)
+{
+    struct tcp_pcb *pcb, *lp;
+    int h;
+    if (!net_wifi_up()) return NET_ENOWIFI;
+    LOCK();
+    h = new_slot(S_LISTEN);
+    if (h < 0) { UNLOCK(); return h; }
+    pcb = tcp_new_ip_type(IPADDR_TYPE_V4);
+    if (!pcb) { socks[h].kind = S_FREE; UNLOCK(); return NET_EFULL; }
+    ip_set_option(pcb, SOF_REUSEADDR);
+    if (tcp_bind(pcb, IP_ANY_TYPE, (u16_t)port) != ERR_OK || !(lp = tcp_listen_with_backlog(pcb, MAX_PENDING))) {
+        tcp_close(pcb);
+        socks[h].kind = S_FREE;
+        UNLOCK();
+        return NET_EERR;
+    }
+    socks[h].pcb = lp;
+    tcp_arg(lp, &socks[h]);
+    tcp_accept(lp, on_accept);
+    UNLOCK();
+    return h;
+}
+
+static int has_pending(void *a) { return ((Sock *)a)->npending > 0; }
+
+int net_accept(int lh, int timeout_ms, uint32_t *peer)
+{
+    Sock *l = get(lh, S_LISTEN);
+    int r, h;
+    if (!l) return NET_EERR;
+    r = wait_for(has_pending, l, timeout_ms);
+    if (r != 1) return r;
+    LOCK();
+    h = l->pending[0];
+    memmove(l->pending, l->pending + 1, sizeof l->pending[0] * (size_t)(MAX_PENDING - 1));
+    l->npending--;
+    if (peer && socks[h].pcb) *peer = ip_of(&socks[h].pcb->remote_ip);
+    UNLOCK();
+    return h;
+}
+
+typedef struct { Sock *s; int need; } SendWait;
+
+static int can_send(void *a)
+{
+    SendWait *w = a;
+    if (!w->s->pcb || w->s->failed) return 1;
+    return tcp_sndbuf(w->s->pcb) >= (u16_t)w->need && tcp_sndqueuelen(w->s->pcb) < TCP_SND_QUEUELEN - 2;
+}
+
+int net_send(int h, const void *buf, int n)
+{
+    Sock *s = get(h, S_TCP);
+    const uint8_t *p = buf;
+    int done = 0;
+    if (!s) return NET_EERR;
+    while (done < n) {
+        SendWait w;
+        int chunk = n - done, r;
+        if (chunk > TCP_MSS) chunk = TCP_MSS;
+        w.s = s;
+        w.need = chunk;
+        r = wait_for(can_send, &w, 15000);
+        if (r != 1) return r;
+        LOCK();
+        if (!s->pcb || s->failed) { UNLOCK(); return NET_EERR; }
+        if (tcp_write(s->pcb, p + done, (u16_t)chunk, TCP_WRITE_FLAG_COPY) != ERR_OK) { UNLOCK(); sleep_ms(2); continue; }
+        tcp_output(s->pcb);
+        UNLOCK();
+        done += chunk;
+    }
+    return n;
+}
+
+static int readable(void *a) { Sock *s = a; return s->rx || s->closed; }
+
+int net_recv(int h, void *buf, int n, int timeout_ms)
+{
+    Sock *s = get(h, S_TCP);
+    int r, got = 0;
+    if (!s) return NET_EERR;
+    r = wait_for(readable, s, timeout_ms);
+    if (r != 1) return r;
+    LOCK();
+    while (s->rx && got < n) {
+        struct pbuf *p = s->rx;
+        int k = p->len - s->rx_off;
+        if (k > n - got) k = n - got;
+        memcpy((uint8_t *)buf + got, (uint8_t *)p->payload + s->rx_off, (size_t)k);
+        got += k;
+        s->rx_off += k;
+        if (s->rx_off >= p->len) {
+            s->rx = p->next;
+            if (s->rx) pbuf_ref(s->rx);
+            pbuf_free(p);
+            s->rx_off = 0;
+        }
+    }
+    if (got && s->pcb) tcp_recved(s->pcb, (u16_t)got);   /* open the window again */
+    UNLOCK();
+    if (got) return got;
+    return s->failed ? NET_EERR : NET_ECLOSED;
+}
+
+void net_close(int h)
+{
+    Sock *s = get(h, -1);
+    int i;
+    if (!s) return;
+    LOCK();
+    if (s->kind == S_LISTEN) {
+        for (i = 0; i < s->npending; i++) {
+            Sock *c = &socks[s->pending[i]];
+            if (c->pcb) { tcp_arg(c->pcb, 0); tcp_abort(c->pcb); }
+            if (c->rx) pbuf_free(c->rx);
+            c->kind = S_FREE;
+        }
+        if (s->pcb) { tcp_arg(s->pcb, 0); tcp_close(s->pcb); }
+    } else if (s->kind == S_TCP) {
+        if (s->pcb) {
+            tcp_arg(s->pcb, 0);
+            tcp_recv(s->pcb, 0);
+            tcp_err(s->pcb, 0);
+            if (tcp_close(s->pcb) != ERR_OK) tcp_abort(s->pcb);
+        }
+        if (s->rx) pbuf_free(s->rx);
+    } else if (s->kind == S_UDP) {
+        if (s->upcb) udp_remove(s->upcb);
+        for (i = 0; i < s->uqn; i++) pbuf_free(s->uq[i].p);
+    }
+    memset(s, 0, sizeof *s);
+    UNLOCK();
+}
+
+/* ---- UDP ------------------------------------------------------------ */
+
+static void on_udp(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port)
+{
+    Sock *s = arg;
+    (void)pcb;
+    if (s->uqn >= MAX_UDPQ) { pbuf_free(p); return; }     /* full: drop, as UDP does */
+    s->uq[s->uqn].p = p;
+    s->uq[s->uqn].ip = ip_of(addr);
+    s->uq[s->uqn].port = port;
+    s->uqn++;
+}
+
+int net_udp_open(int port)
+{
+    struct udp_pcb *u;
+    int h;
+    if (!net_wifi_up()) return NET_ENOWIFI;
+    LOCK();
+    h = new_slot(S_UDP);
+    if (h < 0) { UNLOCK(); return h; }
+    u = udp_new_ip_type(IPADDR_TYPE_V4);
+    if (!u || udp_bind(u, IP_ANY_TYPE, (u16_t)port) != ERR_OK) {
+        if (u) udp_remove(u);
+        socks[h].kind = S_FREE;
+        UNLOCK();
+        return NET_EERR;
+    }
+    ip_set_option(u, SOF_BROADCAST);
+    socks[h].upcb = u;
+    udp_recv(u, on_udp, &socks[h]);
+    UNLOCK();
+    return h;
+}
+
+int net_udp_send(int h, uint32_t ip, int port, const void *buf, int n)
+{
+    Sock *s = get(h, S_UDP);
+    struct pbuf *p;
+    ip_addr_t addr;
+    err_t e;
+    if (!s || n < 0 || n > 1472) return NET_EERR;
+    LOCK();
+    p = pbuf_alloc(PBUF_TRANSPORT, (u16_t)n, PBUF_RAM);
+    if (!p) { UNLOCK(); return NET_EFULL; }
+    memcpy(p->payload, buf, (size_t)n);
+    to_ip(&addr, ip);
+    e = udp_sendto(s->upcb, p, &addr, (u16_t)port);
+    pbuf_free(p);
+    UNLOCK();
+    return e == ERR_OK ? n : NET_EERR;
+}
+
+static int udp_ready(void *a) { return ((Sock *)a)->uqn > 0; }
+
+int net_udp_recv(int h, void *buf, int n, uint32_t *ip, int *port, int timeout_ms)
+{
+    Sock *s = get(h, S_UDP);
+    struct pbuf *p;
+    int r, k;
+    if (!s) return NET_EERR;
+    r = wait_for(udp_ready, s, timeout_ms);
+    if (r != 1) return r;
+    LOCK();
+    p = s->uq[0].p;
+    if (ip) *ip = s->uq[0].ip;
+    if (port) *port = s->uq[0].port;
+    memmove(&s->uq[0], &s->uq[1], sizeof s->uq[0] * (size_t)(MAX_UDPQ - 1));
+    s->uqn--;
+    k = pbuf_copy_partial(p, buf, (u16_t)(n < p->tot_len ? n : p->tot_len), 0);
+    pbuf_free(p);
+    UNLOCK();
+    return k;
+}
+
+/* ---- ping ----------------------------------------------------------- */
+
+typedef struct { volatile int got; uint16_t seq; uint32_t from; } PingCtx;
+#define PING_ID 0x4349
+
+static u8_t on_icmp(void *arg, struct raw_pcb *pcb, struct pbuf *p, const ip_addr_t *addr)
+{
+    PingCtx *c = arg;
+    struct icmp_echo_hdr e;
+    (void)pcb;
+    if (p->tot_len >= PBUF_IP_HLEN + sizeof e &&
+        pbuf_copy_partial(p, &e, sizeof e, PBUF_IP_HLEN) == sizeof e &&
+        e.type == ICMP_ER && e.id == lwip_htons(PING_ID) && e.seqno == lwip_htons(c->seq) && ip_of(addr) == c->from) {
+        c->got = 1;
+        pbuf_free(p);
+        return 1;                                   /* ours: eaten */
+    }
+    return 0;
+}
+
+static int ping_back(void *a) { return ((PingCtx *)a)->got; }
+
+int net_ping(uint32_t ip, int seq, int timeout_ms)
+{
+    struct raw_pcb *pcb;
+    struct pbuf *p;
+    struct icmp_echo_hdr *e;
+    ip_addr_t addr;
+    PingCtx c;
+    uint32_t t0;
+    int r;
+    if (!net_wifi_up()) return NET_ENOWIFI;
+    memset(&c, 0, sizeof c);
+    c.seq = (uint16_t)seq;
+    c.from = ip;
+    LOCK();
+    pcb = raw_new(IP_PROTO_ICMP);
+    if (!pcb) { UNLOCK(); return NET_EFULL; }
+    raw_recv(pcb, on_icmp, &c);
+    raw_bind(pcb, IP_ADDR_ANY);
+    p = pbuf_alloc(PBUF_IP, sizeof *e + 32, PBUF_RAM);
+    if (!p) { raw_remove(pcb); UNLOCK(); return NET_EFULL; }
+    e = p->payload;
+    ICMPH_TYPE_SET(e, ICMP_ECHO);
+    ICMPH_CODE_SET(e, 0);
+    e->id = lwip_htons(PING_ID);
+    e->seqno = lwip_htons(c.seq);
+    memcpy((uint8_t *)p->payload + sizeof *e, "CalcIDE ping from a PicoCalc....", 32);
+    e->chksum = 0;
+    e->chksum = inet_chksum(e, (u16_t)p->len);
+    to_ip(&addr, ip);
+    t0 = hal_millis();
+    raw_sendto(pcb, p, &addr);
+    pbuf_free(p);
+    UNLOCK();
+    r = wait_for(ping_back, &c, timeout_ms);
+    LOCK();
+    raw_remove(pcb);
+    UNLOCK();
+    if (r != 1) return r;
+    return (int)(hal_millis() - t0);
+}
+
+uint32_t net_random(void) { return get_rand_32(); }

@@ -4,6 +4,7 @@
 #   export PICO_SDK_PATH=/path/to/pico-sdk        (2.1 or newer)
 #   cmake -B build-pico2 -DPICO_BOARD=pico2       (RP2350: Pico 2 / Pico 2 W)
 #   cmake -B build-pico  -DPICO_BOARD=pico        (RP2040: Pico / Pico W)
+#   cmake -B build-pico2w -DPICO_BOARD=pico2_w    (RP2350 + Wi-Fi: Pico 2 W)
 #   cmake --build build-pico2 -j
 #
 cmake_minimum_required(VERSION 3.13)
@@ -32,6 +33,8 @@ endforeach()
 foreach(n cc.c ops.h prelude.h)
     list(APPEND EMBED_ARGS /calcide/cc/${n}=${CMAKE_CURRENT_SOURCE_DIR}/cc/${n})
 endforeach()
+list(APPEND EMBED_ARGS /calcide/wireless/httpd.html=${CMAKE_CURRENT_SOURCE_DIR}/wireless/httpd.html
+                       /bin/wireless/certs.pem=${CMAKE_CURRENT_SOURCE_DIR}/wireless/certs.pem)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/embedded.c
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.py
@@ -39,6 +42,7 @@ add_custom_command(
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.py ${EXAMPLES} ${SONGS}
             ${CMAKE_CURRENT_SOURCE_DIR}/cc/cc.c ${CMAKE_CURRENT_SOURCE_DIR}/cc/ops.h
             ${CMAKE_CURRENT_SOURCE_DIR}/cc/prelude.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/wireless/httpd.html ${CMAKE_CURRENT_SOURCE_DIR}/wireless/certs.pem
     COMMENT "Embedding examples and compiler source")
 
 add_executable(calcide
@@ -58,6 +62,13 @@ add_executable(calcide
     src/sound.c
     src/selftest.c
     src/ccport.c
+    src/net_common.c
+    src/netcfg.c
+    src/netcmds.c
+    src/netvm.c
+    src/http.c
+    src/httpd.c
+    src/tls.c
     cc/cc.c
     platform/picocalc/hal_picocalc.c
     platform/picocalc/lcd.c
@@ -119,9 +130,21 @@ if (CALCIDE_SDBOOT)
     target_compile_definitions(calcide PRIVATE CALCIDE_SDBOOT=1)
 endif()
 
+# Wi-Fi: only the Pico 2 W (RP2350). Other boards get stubs that say so.
+if (PICO_BOARD STREQUAL "pico2_w")
+    target_sources(calcide PRIVATE platform/picocalc/net_cyw43.c)
+    target_include_directories(calcide PRIVATE platform/net)
+    target_compile_definitions(calcide PRIVATE CALCIDE_WIFI=1 CYW43_LWIP=1)
+    target_link_libraries(calcide pico_cyw43_arch_lwip_threadsafe_background pico_lwip_nosys pico_mbedtls pico_rand)
+    suppress_mbedtls_warnings()
+else()
+    target_sources(calcide PRIVATE src/net_none.c)
+    target_compile_definitions(calcide PRIVATE CALCIDE_NO_TLS=1)
+endif()
+
 pico_enable_stdio_usb(calcide 1)
 pico_enable_stdio_uart(calcide 0)
 pico_set_program_name(calcide "CalcIDE")
-pico_set_program_version(calcide "0.33")
+pico_set_program_version(calcide "0.4")
 pico_set_program_description(calcide "On-device C IDE for the ClockworkPi PicoCalc")
 pico_add_extra_outputs(calcide)

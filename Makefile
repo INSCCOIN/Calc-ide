@@ -8,12 +8,26 @@ B        = build-host
 
 CORE = src/console.c src/lineedit.c src/config.c src/vfs_common.c src/vfs_drive.c src/pf.c src/splash.c src/sound.c src/selftest.c \
        src/vm.c src/ccport.c
-POSIX = platform/posix/hal_posix.c platform/posix/vfs_posix.c platform/posix/diskio_posix.c $(FFOBJ)
+POSIX = platform/posix/hal_posix.c platform/posix/vfs_posix.c platform/posix/diskio_posix.c $(FFOBJ) $(NET) $(TLSLIB)
 FFOBJ = $(B)/ff.o $(B)/ffunicode.o
-APP   = src/shell.c src/editor.c src/tracker.c src/xfer.c src/main.c platform/posix/main_posix.c $(B)/embedded.c
+NET   = src/net_common.c src/netcfg.c src/tls.c src/http.c src/netvm.c platform/posix/net_posix.c
+APP   = src/shell.c src/editor.c src/tracker.c src/xfer.c src/main.c platform/posix/main_posix.c $(B)/embedded.c \
+        src/netcmds.c src/httpd.c
+
+# HTTPS: mbedTLS from the pico-sdk (or MBEDTLS=/path); without it wget is HTTP only
+MBEDTLS ?= $(firstword $(wildcard $(PICO_SDK_PATH)/lib/mbedtls/library/ssl_tls.c ../sdk/pico-sdk/lib/mbedtls/library/ssl_tls.c ../../sdk/pico-sdk/lib/mbedtls/library/ssl_tls.c))
+ifneq ($(MBEDTLS),)
+MBEDTLS_DIR := $(patsubst %/library/ssl_tls.c,%,$(MBEDTLS))
+MBEDTLS_SRC := $(wildcard $(MBEDTLS_DIR)/library/*.c)
+TLSLIB  = $(B)/libmbedtls.a
+CFLAGS += -I$(MBEDTLS_DIR)/include -Iplatform/net -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"'
+else
+CFLAGS += -DCALCIDE_NO_TLS
+endif
 EMBED = $(foreach f,$(wildcard examples/*.c),/calcide/examples/$(notdir $(f))=$(f)) \
         $(foreach f,$(wildcard songs/*.song),/calcide/songs/$(notdir $(f))=$(f)) \
-        /calcide/cc/cc.c=cc/cc.c /calcide/cc/ops.h=cc/ops.h /calcide/cc/prelude.h=cc/prelude.h
+        /calcide/cc/cc.c=cc/cc.c /calcide/cc/ops.h=cc/ops.h /calcide/cc/prelude.h=cc/prelude.h \
+        /calcide/wireless/httpd.html=wireless/httpd.html /bin/wireless/certs.pem=wireless/certs.pem
 CCOBJ = $(B)/cc.o
 
 all: $(B)/calcide $(B)/cctool $(B)/fatfs_host
@@ -33,7 +47,7 @@ $(B)/ff.o: lib/fatfs/ff.c lib/fatfs/include/ffconf.h | $(B)
 $(B)/ffunicode.o: lib/fatfs/option/ffunicode.c | $(B)
 	$(CC) -std=gnu99 -O2 -g -w -Ilib/fatfs/include -c lib/fatfs/option/ffunicode.c -o $@
 
-$(B)/embedded.c: tools/embed.py $(wildcard examples/*.c) $(wildcard songs/*.song) cc/cc.c cc/ops.h cc/prelude.h | $(B)
+$(B)/embedded.c: tools/embed.py $(wildcard examples/*.c) $(wildcard songs/*.song) cc/cc.c cc/ops.h cc/prelude.h wireless/* | $(B)
 	python3 tools/embed.py $@ $(EMBED)
 
 $(B)/cctool: tools/cctool.c $(CORE) $(POSIX) $(CCOBJ) src/*.h | $(B)
@@ -41,6 +55,13 @@ $(B)/cctool: tools/cctool.c $(CORE) $(POSIX) $(CCOBJ) src/*.h | $(B)
 
 $(B)/calcide: $(APP) $(CORE) $(POSIX) $(CCOBJ) src/*.h | $(B)
 	$(CC) $(CFLAGS) -o $@ $(APP) $(CORE) $(POSIX) $(CCOBJ) $(LDLIBS)
+
+# mbedTLS, third-party, compiled quietly with CalcIDE's configuration
+$(B)/libmbedtls.a: $(MBEDTLS_SRC) platform/net/mbedtls_config.h | $(B)
+	mkdir -p $(B)/mbedtls
+	cd $(B)/mbedtls && for f in $(abspath $(MBEDTLS_SRC)); do \
+	  $(CC) -O2 -w -I$(abspath $(MBEDTLS_DIR))/include -I$(abspath platform/net) -DMBEDTLS_CONFIG_FILE='"mbedtls_config.h"' -c $$f || exit 1; done
+	ar rcs $@ $(B)/mbedtls/*.o
 
 FATFS = lib/fatfs/ff.c lib/fatfs/option/ffunicode.c platform/picocalc/vfs_fatfs.c \
         platform/picocalc/diskio.c src/vfs_common.c src/vfs_drive.c

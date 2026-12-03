@@ -13,6 +13,10 @@ On the PicoCalc type `xfer`, then on the PC:
 PORT is /dev/ttyACM0 on Linux, /dev/cu.usbmodem... on macOS, or COM3 etc.
 on Windows. pyserial is used if it is installed (it is needed on Windows);
 otherwise the port is opened directly (Linux and macOS).
+
+Over Wi-Fi (a Pico 2 W running `xfer wifi`), PORT is wifi:ADDRESS[:PORT],
+for example wifi:192.168.1.40. You are asked for the PIN shown on the
+PicoCalc, or give it with --pin 123456 (before PORT) or CALCXFER_PIN.
 Several put/get commands can be chained: `calcxfer.py PORT put a.c put b.c`.
 """
 import os
@@ -24,10 +28,23 @@ BLOCK = 1024
 
 
 class Port:
-    def __init__(self, name=None, fd=None):
+    def __init__(self, name=None, fd=None, pin=None):
         self.ser = None
+        self.sock = None
         self.fd = fd
         if fd is not None:
+            return
+        if name and name.startswith(("wifi:", "tcp:")):
+            import socket
+            hostport = name.split(":", 1)[1]
+            host, _, port = hostport.partition(":")
+            self.sock = socket.create_connection((host, int(port or 7878)), timeout=10)
+            if pin is None:
+                pin = os.environ.get("CALCXFER_PIN") or input("PIN shown on the PicoCalc: ").strip()
+            self.write(("PIN %s\n" % pin).encode())
+            reply = self.line()
+            if reply != "OK":
+                raise IOError(reply[4:] if reply.startswith("ERR") else reply)
             return
         try:
             import serial  # pyserial
@@ -42,7 +59,9 @@ class Port:
             termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
 
     def write(self, data):
-        if self.ser:
+        if self.sock:
+            self.sock.sendall(data)
+        elif self.ser:
             self.ser.write(data)
             self.ser.flush()
         else:
@@ -54,7 +73,15 @@ class Port:
         out = b""
         end = time.time() + timeout
         while len(out) < n:
-            if self.ser:
+            if self.sock:
+                self.sock.settimeout(max(0.01, end - time.time()))
+                try:
+                    chunk = self.sock.recv(n - len(out))
+                except OSError:
+                    chunk = b""
+                if not chunk and time.time() <= end:
+                    raise IOError("the PicoCalc closed the connection")
+            elif self.ser:
                 chunk = self.ser.read(n - len(out))
             else:
                 import select
@@ -182,11 +209,16 @@ OPS = ("ls", "get", "put", "mkdir", "rm", "bye")
 
 
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    pin = None
+    if len(args) > 1 and args[0] == "--pin":
+        pin = args[1]
+        args = args[2:]
+    if len(args) < 2:
         print(__doc__)
         sys.exit(1)
     try:
-        run(Calc(Port(sys.argv[1])), sys.argv[2:])
+        run(Calc(Port(args[0], pin=pin)), args[1:])
     except (IOError, OSError) as e:
         sys.exit("calcxfer: %s" % e)
 

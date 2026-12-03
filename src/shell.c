@@ -16,6 +16,8 @@
 #include "editor.h"
 #include "tracker.h"
 #include "xfer.h"
+#include "netcmds.h"
+#include "net.h"
 #include "lineedit.h"
 #include "sound.h"
 #include "selftest.h"
@@ -557,6 +559,12 @@ static int c_calcfetch(int argc, char **argv)
     if (pct >= 0) ROW("Battery", "%d%%%s", pct, ch ? " (charging)" : "");
     ROW("Temp", "%.1f C", hal_temp_c());
     ROW("Sound", "%s, vol %d%%", g_conf.mute ? "muted" : "synth", g_conf.volume);
+    if (net_supported()) {
+        char ssid[33], ips[16];
+        uint32_t ip;
+        if (net_wifi_info(ssid, &ip, 0, 0)) { net_ipstr(ip, ips); ROW("Wi-Fi", "%s %s", ips, ssid); }
+        else ROW("Wi-Fi", "%s", "off");
+    }
 #undef ROW
     w = cols >= 40 ? 13 : 0;                 /* the logo beside the details */
     for (i = 0; i < n || (w && logo[i] && i < 9); i++) {
@@ -779,8 +787,9 @@ static int c_tracker(int argc, char **argv)
 
 static int c_xfer(int argc, char **argv)
 {
-    (void)argc; (void)argv;
     if (!need_sd("xfer")) return 1;
+    if (argc > 1 && (!strcmp(argv[1], "wifi") || !strcmp(argv[1], "-w"))) return xfer_serve_wifi();
+    if (argc > 1) { con_puts("usage: xfer [wifi]\n"); return 1; }
     return xfer_serve();
 }
 
@@ -1697,7 +1706,12 @@ static const Cmd cmds[] = {
     {"play", c_play, "play NOTES | play FILE.song", "play a tune: up to 4 channels split by |, drums K SN HH OH CP TH TL CY"},
     {"wav", c_wav, "wav FILE", "play a PCM .wav file"},
     {"tracker", c_tracker, "tracker [FILE.song]", "step editor for songs: 4 channels, one row per 1/16"},
-    {"xfer", c_xfer, "xfer", "copy files to/from a PC over USB (tools/calcxfer.py)"},
+    {"xfer", c_xfer, "xfer [wifi]", "copy files to/from a PC over USB, or Wi-Fi (tools/calcxfer.py)"},
+    {"wifi", c_wifi, "wifi [scan|join NAME [PASS]|auto|saved|forget NAME|off]", "Wi-Fi status and networks (Pico 2 W)"},
+    {"net", c_net, "net [set KEY VALUE|reload|defaults]", "wireless settings in /bin/wireless/net.cfg"},
+    {"ping", c_ping, "ping HOST [-c N]", "check that a host answers"},
+    {"wget", c_wget, "wget URL|gh:USER/REPO/PATH [FILE|-] [-q] [--limit KB/s]", "download a file over HTTP or HTTPS"},
+    {"httpd", c_httpd, "httpd [PORT]", "web file manager for the SD card, PIN protected"},
     {"gpio", c_gpio, "gpio PIN [in|out|up|down|0|1]", "read or set a free GPIO pin"},
     {"selftest", c_selftest, "selftest [quick] [flash]", "check memory, SD, flash, compiler, sensors, screen, keys, sound"},
     {"alias", c_alias, "alias [NAME=CMD]", "list or define aliases (saved)"},

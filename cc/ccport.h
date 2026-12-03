@@ -22,6 +22,10 @@ typedef struct cc_FILE cc_FILE;
 #define malloc  cc_malloc
 #define free    cc_free
 #define exit    cc_exit
+/* names the compiler uses that the C library (sockets) also has */
+#define accept  cc_accept
+#define expect  cc_expect
+#define next    cc_next
 #define atof    cc_atof
 #define strtof  cc_strtof
 #define sprintf cc_sprintf

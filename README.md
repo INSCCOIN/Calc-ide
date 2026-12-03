@@ -1,4 +1,4 @@
-# CalcIDE 0.35
+# CalcIDE 0.4
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -22,6 +22,20 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 ![The shell](docs/shell.png) ![The editor](docs/editor.png)
 
 ![64 columns](docs/editor64.png) ![A program](docs/mandel.png)
+
+## New in 0.4: wireless (Pico 2 W)
+
+With a **Raspberry Pi Pico 2 W** in the PicoCalc and the new `calcide-0.4-rp2350w.uf2` firmware, CalcIDE gets Wi-Fi. The full guide is **[WIRELESS.md](WIRELESS.md)**.
+
+- **`wifi`**: `scan`, `join NAME [PASS]`, `auto`, `saved`, `forget`, `off`. Networks are saved on the SD card and joined automatically when needed.
+- **`ping HOST`**.
+- **`wget URL [FILE]`**: HTTP and **HTTPS**, with certificates checked against `/bin/wireless/certs.pem`. `gh:USER/REPO/PATH` downloads from GitHub. Downloads are capped at 2 MB/s by default (`download_limit` in `/bin/wireless/net.cfg`).
+- **`httpd`**: a **web file manager**. From a phone or PC browser, browse the SD card, upload, download, edit, rename and delete. It's protected by a PIN shown on the PicoCalc.
+- **`xfer wifi`**: the USB file transfer, over Wi-Fi. `calcxfer.py wifi:ADDRESS …`, with a PIN.
+- **Networking in C**: `net_connect`, `tls_connect`, `net_send`/`net_recv`/`net_gets`/`net_puts`, `net_listen`/`net_accept`, `udp_open`/`udp_send`/`udp_recv`, `ping`, `http_get`, `http_get_str`. There are two new examples: `netfetch.c` and `chatserver.c`.
+- **`net`** shows and changes the settings. Everything wireless lives in **`/bin/wireless/`** on the SD card: `net.cfg`, `networks.cfg` and `certs.pem`.
+
+The RP2040 builds and the plain Pico 2 build stay without networking. The commands are there, but they say that the board has no Wi-Fi.
 
 ## New in 0.35: calcfetch and disk-image drives
 
@@ -111,7 +125,7 @@ play T128 IPLS L8 [E5 G5 A5 G5]x2 | ITRI V9 A2/2 F2/2 | [K HH SN HH]x2
 - [Troubleshooting](#troubleshooting)
 - [Project layout](#project-layout)
 
-The full command reference is in **[commands.md](commands.md)**. The C dialect, built-in library and VM are covered in **[compiler.md](compiler.md)**. Playing and writing music is covered in **[SONGS.md](SONGS.md)**.
+The full command reference is in **[commands.md](commands.md)**. The C dialect, built-in library and VM are covered in **[compiler.md](compiler.md)**. Playing and writing music is covered in **[SONGS.md](SONGS.md)**. Wi-Fi, downloads and the web file manager are covered in **[WIRELESS.md](WIRELESS.md)**.
 
 ## What's in it
 
@@ -130,11 +144,13 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.35-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2 / Pico 2 W** (RP2350), stand-alone |
-| `calcide-0.35-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone |
-| `calcide-0.35-rp2350-sdboot.bin` | RP2350 app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.35-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.35.zip` | Everything above plus the full source and documentation |
+| `calcide-0.4-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.4-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.4-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.4-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.4-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.4-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.4.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 

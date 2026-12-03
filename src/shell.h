@@ -2,7 +2,7 @@
 #ifndef SHELL_H
 #define SHELL_H
 
-#define CALCIDE_VERSION "0.35"
+#define CALCIDE_VERSION "0.4"
 
 void shell_init(void);
 void shell_main(void);                       /* never returns */

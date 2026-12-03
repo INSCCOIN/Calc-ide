@@ -12,6 +12,11 @@
  *   MKDIR <path>, RM <path> -> OK
  *   BYE                   -> OK, and the shell is back
  *
+ * Over Wi-Fi (`xfer wifi`) the same protocol runs on TCP port 7878
+ * (xfer_port in /bin/wireless/net.cfg). The first line must then be
+ * PIN <the 6 digits on the PicoCalc's screen>; a wrong PIN closes the
+ * connection. One PC at a time; when it disconnects, the next may connect.
+ *
  * Any failure answers ERR <reason>. CRCs are CRC-32 (as in zip).
  */
 #include "xfer.h"
@@ -19,6 +24,8 @@
 #include "vfs.h"
 #include "console.h"
 #include "shell.h"
+#include "net.h"
+#include "netcfg.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +51,32 @@ static uint32_t crc32_update(uint32_t crc, const uint8_t *p, int n)
     return ~crc;
 }
 
+/* where the protocol runs: USB serial, or a TCP connection */
+static int  (*io_getc)(int timeout_ms);
+static void (*io_write)(const void *buf, int n);
+static int tcp_h = -1, tcp_dead;
+static uint8_t tcp_in[512];
+static int tcp_have, tcp_pos;
+
+static int tcp_getc(int timeout_ms)
+{
+    if (tcp_pos >= tcp_have) {
+        int r;
+        if (tcp_dead) return -2;
+        r = net_recv(tcp_h, tcp_in, sizeof tcp_in, timeout_ms);
+        if (r == NET_ETIMEOUT) return -1;
+        if (r <= 0) { tcp_dead = 1; return -2; }
+        tcp_have = r;
+        tcp_pos = 0;
+    }
+    return tcp_in[tcp_pos++];
+}
+
+static void tcp_write(const void *buf, int n)
+{
+    if (!tcp_dead && net_send(tcp_h, buf, n) != n) tcp_dead = 1;
+}
+
 static void say(const char *fmt, ...)
 {
     char b[200];
@@ -53,15 +86,17 @@ static void say(const char *fmt, ...)
     n = vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
     if (n > (int)sizeof b - 1) n = sizeof b - 1;
-    hal_usb_write(b, n);
+    io_write(b, n);
 }
 
-/* a command line; 0 when a key was pressed on the PicoCalc */
+/* a command line; 0 when a key was pressed on the PicoCalc,
+ * -1 when the TCP connection closed */
 static int read_line(char *b, int cap)
 {
     int n = 0, c;
     for (;;) {
-        c = hal_usb_getc(50);
+        c = io_getc(50);
+        if (c == -2) return -1;
         if (c < 0) {
             if (hal_kbd_key() >= 0) return 0;
             continue;
@@ -103,13 +138,13 @@ static void do_get(const char *arg, uint8_t *buf)
     size = vfs_size(f);
     say("OK %ld\n", (long)size);
     while (size > 0 && (n = vfs_read(f, buf, size > BLOCK ? BLOCK : (int)size)) > 0) {
-        hal_usb_write(buf, n);
+        io_write(buf, n);
         crc = crc32_update(crc, buf, n);
         size -= n;
     }
     vfs_close(f);
     /* a short read leaves the PC waiting: pad, and the CRC will disagree */
-    if (size > 0) { memset(buf, 0, BLOCK); while (size > 0) { n = size > BLOCK ? BLOCK : (int)size; hal_usb_write(buf, n); size -= n; } }
+    if (size > 0) { memset(buf, 0, BLOCK); while (size > 0) { n = size > BLOCK ? BLOCK : (int)size; io_write(buf, n); size -= n; } }
     say("CRC %08lx\n", (unsigned long)crc);
     con_printf("sent %s\n", full);
 }
@@ -131,7 +166,7 @@ static void do_put(char *arg, uint8_t *buf)
     while (size > 0) {
         int want = size > BLOCK ? BLOCK : (int)size, got = 0, c;
         while (got < want) {
-            if ((c = hal_usb_getc(3000)) < 0) break;
+            if ((c = io_getc(3000)) < 0) break;
             buf[got++] = (uint8_t)c;
         }
         if (got < want) { ok = 0; break; }
@@ -147,21 +182,24 @@ static void do_put(char *arg, uint8_t *buf)
     con_printf("received %s\n", full);
 }
 
-int xfer_serve(void)
+/* answer commands until BYE (1), a key on the PicoCalc (0) or the
+ * connection closing (-1) */
+static int serve_loop(uint8_t *buf, int need_pin, const char *pin)
 {
     char line[300];
-    uint8_t *buf = (uint8_t *)malloc(BLOCK);
-    int old;
-    if (!buf) { con_puts("xfer: out of memory\n"); return 1; }
-    con_puts("USB file transfer is on. On the PC run:\n"
-             "  python3 calcxfer.py PORT ls /\n"
-             "Press any key here to stop.\n");
-    con_flush();
-    old = con_mirror(0);         /* the port is ours now */
-    while (read_line(line, sizeof line)) {
+    int r;
+    while ((r = read_line(line, sizeof line)) > 0) {
         char *arg = strchr(line, ' ');
         if (arg) *arg++ = 0;
+        if (need_pin) {
+            if (!strcmp(line, "PIN") && arg && !strcmp(arg, pin)) { need_pin = 0; say("OK\n"); continue; }
+            say("ERR wrong PIN\n");
+            con_puts("xfer: wrong PIN, disconnected\n");
+            hal_sleep_ms(1500);                  /* slows down guessing */
+            return -1;
+        }
         if (!strcmp(line, "HELLO")) say("OK CalcIDE %s\n", CALCIDE_VERSION);
+        else if (!strcmp(line, "PIN")) say("OK\n");
         else if (!strcmp(line, "LS")) do_ls(arg);
         else if (!strcmp(line, "GET")) do_get(arg, buf);
         else if (!strcmp(line, "PUT")) do_put(arg, buf);
@@ -171,12 +209,68 @@ int xfer_serve(void)
         } else if (!strcmp(line, "RM")) {
             char full[VFS_PATH];
             if (resolve(arg, full)) { if (vfs_remove(full)) say("OK\n"); else say("ERR cannot remove %s\n", full); }
-        } else if (!strcmp(line, "BYE")) { say("OK\n"); break; }
+        } else if (!strcmp(line, "BYE")) { say("OK\n"); return 1; }
         else if (line[0]) say("ERR unknown command %s\n", line);
         con_flush();
     }
+    return r;
+}
+
+int xfer_serve(void)
+{
+    uint8_t *buf = (uint8_t *)malloc(BLOCK);
+    int old;
+    if (!buf) { con_puts("xfer: out of memory\n"); return 1; }
+    io_getc = hal_usb_getc;
+    io_write = hal_usb_write;
+    con_puts("USB file transfer is on. On the PC run:\n"
+             "  python3 calcxfer.py PORT ls /\n"
+             "Press any key here to stop.\n");
+    con_flush();
+    old = con_mirror(0);         /* the port is ours now */
+    serve_loop(buf, 0, 0);
     free(buf);
     con_mirror(old);
     con_puts("USB file transfer is off.\n");
+    return 0;
+}
+
+int xfer_serve_wifi(void)
+{
+    uint8_t *buf;
+    char pin[8], ipstr[16];
+    uint32_t ip, peer;
+    int lh, r;
+    if ((r = net_ensure_up(1)) != NET_OK) { con_printf("xfer: %s\n", net_strerror(r)); return 1; }
+    if ((lh = net_listen(g_net.xfer_port)) < 0) { con_printf("xfer: cannot listen on port %d: %s\n", g_net.xfer_port, net_strerror(lh)); return 1; }
+    if (!(buf = (uint8_t *)malloc(BLOCK))) { net_close(lh); con_puts("xfer: out of memory\n"); return 1; }
+    snprintf(pin, sizeof pin, "%06u", (unsigned)(net_random() % 1000000u));
+    net_wifi_info(0, &ip, 0, 0);
+    net_ipstr(ip, ipstr);
+    io_getc = tcp_getc;
+    io_write = tcp_write;
+    con_printf("Wireless file transfer is on.\n  address  %s:%d\n  PIN      %s\nOn the PC run:\n"
+               "  python3 calcxfer.py wifi:%s ls /\nPress any key here to stop.\n", ipstr, g_net.xfer_port, pin, ipstr);
+    con_flush();
+    for (;;) {
+        char who[16];
+        tcp_h = net_accept(lh, 200, &peer);
+        if (tcp_h == NET_ETIMEOUT) { if (hal_kbd_key() >= 0) break; continue; }
+        if (tcp_h < 0) { con_printf("xfer: %s\n", net_strerror(tcp_h)); break; }
+        net_ipstr(peer, who);
+        con_printf("connected: %s\n", who);
+        con_flush();
+        tcp_dead = 0;
+        tcp_have = tcp_pos = 0;
+        r = serve_loop(buf, 1, pin);
+        net_close(tcp_h);
+        tcp_h = -1;
+        if (r == 0) break;                       /* a key was pressed */
+        con_printf("disconnected: %s\n", who);
+        con_flush();
+    }
+    net_close(lh);
+    free(buf);
+    con_puts("Wireless file transfer is off.\n");
     return 0;
 }

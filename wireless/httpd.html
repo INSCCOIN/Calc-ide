@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PicoCalc Files</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#16181d;--mut:#667;--card:#fff;--line:#e2e4e9;--acc:#2a6df4;--bad:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#121418;--fg:#e8eaee;--mut:#99a;--card:#1b1e24;--line:#2b2f37;--acc:#6b9bff;--bad:#ff6b6b}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:wrap}
+h1{font-size:17px;margin:0 12px 0 0}#path{font-family:ui-monospace,monospace;flex:1;min-width:120px;word-break:break-all}
+#path a{color:var(--acc);text-decoration:none}main{padding:12px 16px;max-width:900px;margin:auto}
+button,.btn{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+button:hover{border-color:var(--acc)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+td{padding:8px 10px;border-top:1px solid var(--line)}tr:first-child td{border-top:0}td.s{text-align:right;color:var(--mut);white-space:nowrap}
+td.a{text-align:right;white-space:nowrap}td.a button{padding:3px 8px;font-size:13px;margin-left:4px}
+td.n a{color:var(--fg);text-decoration:none;word-break:break-all}td.n a.d{color:var(--acc);font-weight:600}
+#drop{margin:12px 0;padding:16px;border:2px dashed var(--line);border-radius:8px;text-align:center;color:var(--mut)}
+#drop.on{border-color:var(--acc);color:var(--acc)}#msg{min-height:20px;margin:8px 0;color:var(--mut)}#msg.err{color:var(--bad)}
+#ed{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column}#ed.on{display:flex}
+#ed header{gap:8px}#ta{flex:1;width:100%;border:0;padding:12px 16px;font:14px/1.4 ui-monospace,monospace;background:var(--card);color:var(--fg);resize:none;outline:0}
+#login{max-width:320px;margin:15vh auto;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:10px;text-align:center}
+#login input{font:24px ui-monospace,monospace;letter-spacing:6px;width:100%;text-align:center;padding:8px;margin:12px 0;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+.foot{color:var(--mut);font-size:13px;margin-top:10px}
+</style></head><body>
+<div id="login"><h1>PicoCalc</h1><p>Enter the PIN shown on the PicoCalc's screen.</p>
+<input id="pin" inputmode="numeric" maxlength="6" autocomplete="off" autofocus><button class="pri" onclick="login()">Open</button><div id="lmsg" class="foot"></div></div>
+<div id="app" hidden>
+<header><h1>PicoCalc</h1><div id="path"></div>
+<button onclick="mkdir()">New folder</button><button onclick="newfile()">New file</button>
+<label class="btn">Upload<input type="file" id="up" multiple hidden></label></header>
+<main><div id="msg"></div><table id="list"></table><div id="drop">Drop files here to upload them to this folder</div><div class="foot" id="space"></div></main></div>
+<div id="ed"><header><h1 id="edname"></h1><span style="flex:1"></span><button onclick="closeEd()">Close</button><button class="pri" onclick="saveEd()">Save</button></header>
+<textarea id="ta" spellcheck="false"></textarea></div>
+<script>
+let PIN=sessionStorage.getItem('pin')||'',cwd='/',edPath='';
+const $=id=>document.getElementById(id);
+const q=(p,extra)=>'?p='+encodeURIComponent(p)+'&k='+PIN+(extra||'');
+const join=(d,n)=>(d=='/'?'':d)+'/'+n;
+function msg(t,bad){const m=$('msg');m.textContent=t||'';m.className=bad?'err':''}
+async function api(path,opt){const r=await fetch(path,Object.assign({headers:{'X-PIN':PIN}},opt||{}));
+ if(r.status==401){sessionStorage.removeItem('pin');location.reload();throw 'pin'}
+ if(!r.ok){const t=await r.text();throw t||r.statusText}return r}
+async function login(){PIN=$('pin').value.trim();try{await api('/api/ls'+q('/'));sessionStorage.setItem('pin',PIN);start()}catch(e){$('lmsg').textContent='Wrong PIN'}}
+$('pin').onkeydown=e=>{if(e.key=='Enter')login()};
+function start(){$('login').hidden=true;$('app').hidden=false;go(location.hash.slice(1)||'/')}
+function size(n){return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB'}
+const TEXT=/\.(c|h|txt|song|md|cfg|conf|ini|py|json|bas|csv|log|html|css|js|pem|s)$/i;
+async function go(p){cwd=p;location.hash=p;msg('');
+ const parts=p.split('/').filter(x=>x);let h='<a href="#" onclick="go(\'/\');return false">/</a>',acc='';
+ for(const x of parts){acc+='/'+x;h+='<a href="#" onclick="go(\''+esc(acc)+'\');return false">'+html(x)+'</a>/'}
+ $('path').innerHTML=h;
+ let d;try{d=await (await api('/api/ls'+q(p))).json()}catch(e){msg(e,1);return}
+ d.items.sort((a,b)=>b.d-a.d||a.n.localeCompare(b.n));
+ let rows=p!='/'?'<tr><td class="n"><a class="d" href="#" onclick="go(\''+esc(p.replace(/\/[^/]*$/,'')||'/')+'\');return false">..</a></td><td></td><td></td></tr>':'';
+ for(const it of d.items){const f=join(p,it.n),e=esc(f);
+  rows+='<tr><td class="n">'+(it.d?'<a class="d" href="#" onclick="go(\''+e+'\');return false">'+html(it.n)+'/</a>':'<a href="/api/get'+q(f,'&dl=1')+'">'+html(it.n)+'</a>')+
+  '</td><td class="s">'+(it.d?'':size(it.s))+'</td><td class="a">'+(!it.d&&TEXT.test(it.n)?'<button onclick="edit(\''+e+'\')">Edit</button>':'')+
+  '<button onclick="ren(\''+e+'\')">Rename</button><button onclick="del(\''+e+'\','+it.d+')">Delete</button></td></tr>'}
+ $('list').innerHTML=rows||'<tr><td class="s" style="text-align:left">This folder is empty.</td></tr>';
+ $('space').textContent=d.free!=null?size(d.free*1024)+' free of '+size(d.total*1024):''}
+function html(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function esc(s){return html(s.replace(/\\/g,'\\\\').replace(/'/g,"\\'"))}
+async function act(path,what){try{await api(path,{method:'POST'});go(cwd)}catch(e){msg(what+': '+e,1)}}
+function mkdir(){const n=prompt('New folder name');if(n)act('/api/mkdir'+q(join(cwd,n)),'New folder')}
+function ren(f){const n=prompt('New name',f.split('/').pop());if(n)act('/api/mv'+q(f,'&to='+encodeURIComponent(join(cwd,n))),'Rename')}
+function del(f,d){if(confirm('Delete '+f+(d?' and everything in it':'')+'?'))act('/api/rm'+q(f),'Delete')}
+async function upload(files){for(const f of files){msg('Uploading '+f.name+' ('+size(f.size)+')...');
+ try{await api('/api/put'+q(join(cwd,f.name)),{method:'PUT',body:f})}catch(e){msg(f.name+': '+e,1);return}}msg('Uploaded '+files.length+' file(s)');go(cwd)}
+$('up').onchange=e=>{upload([...e.target.files]);e.target.value=''};
+const dz=document.body;dz.ondragover=e=>{e.preventDefault();$('drop').classList.add('on')};
+dz.ondragleave=e=>$('drop').classList.remove('on');dz.ondrop=e=>{e.preventDefault();$('drop').classList.remove('on');if(e.dataTransfer.files.length)upload([...e.dataTransfer.files])};
+async function edit(f){try{const t=await (await api('/api/get'+q(f))).text();edPath=f;$('edname').textContent=f;$('ta').value=t;$('ed').classList.add('on');$('ta').focus()}catch(e){msg(e,1)}}
+function newfile(){const n=prompt('New file name','new.c');if(!n)return;edPath=join(cwd,n);$('edname').textContent=edPath;$('ta').value='';$('ed').classList.add('on')}
+async function saveEd(){try{await api('/api/put'+q(edPath),{method:'PUT',body:$('ta').value});msg('Saved '+edPath);closeEd();go(cwd)}catch(e){alert('Save failed: '+e)}}
+function closeEd(){$('ed').classList.remove('on')}
+$('ta').onkeydown=e=>{if(e.key=='Tab'){e.preventDefault();document.execCommand('insertText',false,'    ')}if((e.ctrlKey||e.metaKey)&&e.key=='s'){e.preventDefault();saveEd()}};
+if(PIN)api('/api/ls'+q('/')).then(start,()=>{});
+</script></body></html>

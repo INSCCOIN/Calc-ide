@@ -14,6 +14,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 - [SD card and files](#sd-card-and-files)
 - [Programming](#programming)
 - [The page file: pf](#the-page-file-pf)
+- [Wireless (Pico 2 W)](#wireless-pico-2-w)
 - [Shell conveniences](#shell-conveniences)
 - [Settings: set](#settings-set)
 
@@ -324,7 +325,27 @@ python3 tools/calcxfer.py /dev/ttyACM0 mkdir /music put a.song /music/ put b.son
 python3 tools/calcxfer.py /dev/ttyACM0 bye
 ```
 
+`xfer wifi` does the same over Wi-Fi on a Pico 2 W (see below and [WIRELESS.md](WIRELESS.md)).
+
 The port is `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on macOS and `COM3` (or similar) on Windows. Every file is checked with a CRC-32. A destination ending in `/` keeps the file's name. Pressing any key on the PicoCalc, or `bye`, ends transfer mode. While it is on, the screen shows each file sent or received.
+
+## Wireless (Pico 2 W)
+
+These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands, but they say that the board has no Wi-Fi. The full guide is [WIRELESS.md](WIRELESS.md).
+
+| Command | What it does |
+|---|---|
+| `wifi` | Connection status: network, address, gateway, signal. |
+| `wifi scan` | Networks in range, strongest first. |
+| `wifi join NAME [PASS] [--nosave]` | Joins a network and saves it in `/bin/wireless/networks.cfg` (asks for the password if needed). |
+| `wifi auto` / `wifi saved` / `wifi forget NAME` / `wifi off` | Joins the first saved network in range / lists saved networks / deletes one / disconnects. |
+| `net` | Shows the settings in `/bin/wireless/net.cfg`. |
+| `net set KEY VALUE` | Changes and saves a setting, for example `net set download_limit 512`. |
+| `net reload` / `net defaults` | Re-reads the files / puts every setting back to its default. |
+| `ping HOST [-c N]` | Pings a host; `-c 0` keeps going until a key is pressed. |
+| `wget URL [FILE] [-q] [--limit KB/s]` | Downloads over HTTP or HTTPS. URL may be `gh:USER/REPO/PATH` (or `gh:USER/REPO@BRANCH/PATH`). FILE `-` prints the download on the screen. |
+| `httpd [PORT]` | Web file manager for the SD card; open the address it shows and type its PIN. Any key stops it. |
+| `xfer wifi` | File transfer over Wi-Fi, for `calcxfer.py wifi:ADDRESS`, with a PIN. |
 
 ## Shell conveniences
 

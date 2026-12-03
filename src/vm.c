@@ -17,6 +17,8 @@
  * division by zero, bad free, invalid instruction, user break (Ctrl+C).
  */
 #include "vm.h"
+#include "net.h"
+#include "netvm.h"
 #include "../cc/ops.h"
 #include "hal.h"
 #include "console.h"
@@ -751,8 +753,18 @@ enum {
     SYS_PLAY = 190, SYS_PLAYWAV, SYS_GPIOMODE, SYS_GPIOWRITE, SYS_GPIOREAD, SYS_UARTOPEN,
     SYS_UARTCLOSE, SYS_UARTPUTC, SYS_UARTGETC, SYS_UARTWRITE, SYS_UARTREAD, SYS_UARTAVAIL, SYS_UARTPUTS,
     SYS_PLAYTOWAV,
+    SYS_WIFIUP = 204, SYS_NETCONNECT, SYS_TLSCONNECT, SYS_NETSEND, SYS_NETRECV, SYS_NETPUTS, SYS_NETGETS,
+    SYS_NETCLOSE, SYS_NETLISTEN, SYS_NETACCEPT, SYS_UDPOPEN, SYS_UDPSEND, SYS_UDPRECV, SYS_PING, SYS_NETIP,
+    SYS_HTTPGET, SYS_HTTPGETSTR, SYS_NETERROR,
     SYS_COUNT
 };
+
+/* a network wait stopped by the break key stops the program, like delay() */
+static int32_t net_brk(VM *vm, int r)
+{
+    if (r == NET_EBREAK) vm_fail(vm, "break");
+    return r;
+}
 
 static void vm_delay(VM *vm, int ms)
 {
@@ -1209,6 +1221,52 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
         r = play_to_wav(vstr(vm, a[0]), path, 0);
         if (r == 1) vm_fail(vm, "break");
         return r;
+    }
+    /* networking: netvm.c; the break key stops a wait and the program */
+    case SYS_WIFIUP: return netvm_wifi_up();
+    case SYS_NETCONNECT: case SYS_TLSCONNECT: {
+        char host[128];
+        snprintf(host, sizeof host, "%s", vstr(vm, a[0]));
+        return net_brk(vm, netvm_connect(host, a[1], id == SYS_TLSCONNECT));
+    }
+    case SYS_NETSEND: return net_brk(vm, a[2] <= 0 ? 0 : netvm_send(a[0], vptr(vm, a[1], a[2]), a[2]));
+    case SYS_NETPUTS: { const char *p = vstr(vm, a[1]); return net_brk(vm, netvm_send(a[0], p, (int)strlen(p))); }
+    case SYS_NETRECV: return net_brk(vm, a[2] <= 0 ? 0 : netvm_recv(a[0], vptr(vm, a[1], a[2]), a[2], a[3]));
+    case SYS_NETGETS: return net_brk(vm, a[2] <= 0 ? 0 : netvm_gets(a[0], (char *)vptr(vm, a[1], a[2]), a[2], a[3]));
+    case SYS_NETCLOSE: netvm_close(a[0]); return 0;
+    case SYS_NETLISTEN: return netvm_listen(a[0]);
+    case SYS_NETACCEPT: return net_brk(vm, netvm_accept(a[0], a[1]));
+    case SYS_UDPOPEN: return netvm_udp_open(a[0]);
+    case SYS_UDPSEND: {
+        char host[128];
+        snprintf(host, sizeof host, "%s", vstr(vm, a[1]));
+        return net_brk(vm, a[4] <= 0 ? 0 : netvm_udp_send(a[0], host, a[2], vptr(vm, a[3], a[4]), a[4]));
+    }
+    case SYS_UDPRECV: {
+        char from[24];
+        int r;
+        if (a[2] <= 0) return 0;
+        r = net_brk(vm, netvm_udp_recv(a[0], vptr(vm, a[1], a[2]), a[2], a[3], from));
+        if (r >= 0 && a[4]) strcpy((char *)vptr(vm, a[4], 22), from);
+        return r;
+    }
+    case SYS_PING: return net_brk(vm, netvm_ping(vstr(vm, a[0])));
+    case SYS_NETIP: { char ip[16]; int r = netvm_ip(ip); strcpy((char *)vptr(vm, a[0], 16), ip); return r; }
+    case SYS_HTTPGET: {
+        char url[512], path[VFS_PATH];
+        snprintf(url, sizeof url, "%s", vstr(vm, a[0]));
+        snprintf(path, sizeof path, "%s", vstr(vm, a[1]));
+        return net_brk(vm, netvm_http_get(url, path));
+    }
+    case SYS_HTTPGETSTR: {
+        char url[512];
+        snprintf(url, sizeof url, "%s", vstr(vm, a[0]));
+        return net_brk(vm, a[2] <= 0 ? 0 : netvm_http_get_str(url, (char *)vptr(vm, a[1], a[2]), a[2]));
+    }
+    case SYS_NETERROR: {
+        if (a[1] <= 0) return 0;
+        snprintf((char *)vptr(vm, a[0], a[1]), (size_t)a[1], "%s", netvm_error());
+        return (int)strlen(netvm_error());
     }
     case SYS_GPIOMODE: return hal_gpio_mode(a[0], a[1]) ? 0 : -1;
     case SYS_GPIOWRITE: return hal_gpio_write(a[0], a[1]) ? 0 : -1;
@@ -1728,12 +1786,18 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     stack = (uint32_t)g_conf.vm_stack_kb * 1024u;
     if (stack < 4096) stack = 4096;
     {
-        /* vm_mem_kb = 0: everything free, less a reserve for the file system */
+        /* vm_mem_kb = 0: everything free, less a reserve for the file system
+         * (and, with Wi-Fi, for HTTPS: mbedTLS needs ~60 KB during a handshake) */
+#ifdef CALCIDE_WIFI
+        const size_t reserve = 96 * 1024;
+#else
+        const size_t reserve = 16 * 1024;
+#endif
         size_t largest = hal_ram_largest();
         want = g_conf.vm_mem_kb ? (uint32_t)g_conf.vm_mem_kb * 1024u
-                                : (largest > 24 * 1024 ? (uint32_t)(largest - 16 * 1024) : 0);
+                                : (largest > reserve + 8 * 1024 ? (uint32_t)(largest - reserve) : 0);
         if (want < CBC_DATA_BASE + data_total + stack + 4096) want = CBC_DATA_BASE + data_total + stack + 4096;
-        if (largest > 24 * 1024 && want > largest - 16 * 1024) want = (uint32_t)(largest - 16 * 1024);
+        if (largest > reserve + 8 * 1024 && want > largest - reserve) want = (uint32_t)(largest - reserve);
     }
     want &= ~7u;
     vm->mem = (uint8_t *)malloc(want);
@@ -1805,6 +1869,7 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     vm_last.ms = hal_millis() - vm->t0;
     hal_tone_off();
     close_all(vm);
+    netvm_close_all();
     if (vm->uarts_open & 1) hal_uart_close(0);
     if (vm->uarts_open & 2) hal_uart_close(1);
     con_flush();

@@ -247,6 +247,28 @@ char cc_prelude[] =
 "int uart_available(int port) __sys(201);\n"
 "int uart_puts(int port, char *s) __sys(202);\n"
 "int play_to_wav(char *notes, char *path) __sys(203);\n"
+/* networking (Pico 2 W, and the PC build): handles are small numbers,
+ * errors are negative; timeouts are in ms */
+"int wifi_up(void) __sys(204);\n"
+"int net_connect(char *host, int port) __sys(205);\n"
+"int tls_connect(char *host, int port) __sys(206);\n"
+"int net_send(int h, void *buf, int n) __sys(207);\n"
+"int net_recv(int h, void *buf, int max, int timeout) __sys(208);\n"
+"int net_puts(int h, char *s) __sys(209);\n"
+"int net_gets(int h, char *buf, int max, int timeout) __sys(210);\n"
+"void net_close(int h) __sys(211);\n"
+"int net_listen(int port) __sys(212);\n"
+"int net_accept(int h, int timeout) __sys(213);\n"
+"int udp_open(int port) __sys(214);\n"
+"int udp_send(int h, char *host, int port, void *buf, int n) __sys(215);\n"
+"int udp_recv(int h, void *buf, int max, int timeout, char *from) __sys(216);\n"
+"int ping(char *host) __sys(217);\n"
+"int net_ip(char *buf) __sys(218);\n"
+"int http_get(char *url, char *path) __sys(219);\n"
+"int http_get_str(char *url, char *buf, int max) __sys(220);\n"
+"int net_error(char *buf, int max) __sys(221);\n"
+"#define NET_TIMEOUT -1\n"
+"#define NET_CLOSED -2\n"
 ;
 
 /* The names a PicoCalc program may want: #include <picocalc.h> (or <conio.h>). */

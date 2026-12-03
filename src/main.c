@@ -8,6 +8,7 @@
 #include "config.h"
 #include "vfs.h"
 #include "shell.h"
+#include "netcmds.h"
 #include "pf.h"
 #include "splash.h"
 #include <string.h>
@@ -49,6 +50,7 @@ int calcide_main(void)
     hal_kbdlight(g_conf.kbd_light);
     con_init();
     shell_init();
+    netcmds_init();                     /* /bin/wireless settings */
     clock_idle();                       /* cpu_mhz_idle, or cpu_mhz */
     if (!hal_safe_mode()) splash_show();
     if (fresh && vfs_mounted()) conf_save();   /* first boot: write the defaults */
