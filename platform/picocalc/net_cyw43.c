@@ -12,6 +12,10 @@
 #include "pico/cyw43_arch.h"
 #include "pico/time.h"
 #include "hardware/clocks.h"
+#include "hardware/gpio.h"
+#include "pico/cyw43_driver.h"
+#include "pico/lwip_nosys.h"
+#include "console.h"
 #include "pico/rand.h"
 #include "lwip/tcp.h"
 #include "lwip/udp.h"
@@ -605,6 +609,19 @@ uint32_t net_random(void) { return get_rand_32(); }
 
 /* ---- wifi diag ------------------------------------------------------ */
 
+static volatile uint32_t storm_n;
+
+/* runs before the driver's own handler; only counts, and shouts once */
+static void storm_count(void)
+{
+    if (!gpio_get_irq_event_mask(CYW43_PIN_WL_HOST_WAKE)) return;
+    if (++storm_n == 200000) {
+        con_puts("\n!! GP24 interrupt storm: 200000 interrupts. The radio's data line\n"
+                 "!! reads high while the radio is off. Please photograph this.\n");
+        con_flush();
+    }
+}
+
 void net_diag(void (*log)(const char *fmt, ...))
 {
     static net_ap ap[32];
@@ -613,16 +630,31 @@ void net_diag(void (*log)(const char *fmt, ...))
     int r, i, n;
     log("clk_sys %u MHz, radio SPI divider %d (SPI %u MHz)", (unsigned)(clock_get_hz(clk_sys) / 1000000),
         CYW43_PIO_CLOCK_DIV_INT, (unsigned)(clock_get_hz(clk_sys) / 2000000 / CYW43_PIO_CLOCK_DIV_INT));
+    log("pins: GP23 %d  GP24 %d  GP25 %d  GP29 %d   GP24 pulls: up %d down %d", gpio_get(23), gpio_get(24),
+        gpio_get(25), gpio_get(29), gpio_is_pulled_up(24), gpio_is_pulled_down(24));
     if (!started) {
-        log("starting the radio (cyw43_arch_init)...");
-        log("  if the log stops here, the chip never answered");
+        async_context_t *ctx;
+        log("1/4 async context...");
+        ctx = cyw43_arch_init_default_async_context();
+        log("    %s", ctx ? "ok" : "FAILED");
+        if (!ctx) { start_failed = 1; return; }
+        cyw43_arch_set_async_context(ctx);
+        /* count GP24 interrupts: a storm here means the line reads high
+         * while the radio is still off */
+        gpio_add_raw_irq_handler_with_order_priority(CYW43_PIN_WL_HOST_WAKE, storm_count, 0xff);
+        log("2/4 radio driver (turns on the GP24 interrupt)...");
         t0 = hal_millis();
-        r = cyw43_arch_init();
-        log("cyw43_arch_init returned %d after %u ms", r, (unsigned)(hal_millis() - t0));
-        if (r) { start_failed = 1; return; }
+        r = cyw43_driver_init(ctx);
+        log("    %s after %u ms, GP24 interrupts so far: %u, GP24 now %d", r ? "ok" : "FAILED",
+            (unsigned)(hal_millis() - t0), (unsigned)storm_n, gpio_get(24));
+        log("3/4 lwIP...");
+        r = lwip_nosys_init(ctx);
+        log("    %s, GP24 interrupts so far: %u", r ? "ok" : "FAILED", (unsigned)storm_n);
+        log("4/4 power up the radio, load its firmware (station mode)...");
+        t0 = hal_millis();
         cyw43_arch_enable_sta_mode();
         started = 1;
-        log("station mode on");
+        log("    done after %u ms, GP24 interrupts so far: %u", (unsigned)(hal_millis() - t0), (unsigned)storm_n);
     } else log("radio already started");
     r = cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA, mac);
     log("MAC %02x:%02x:%02x:%02x:%02x:%02x (%d)", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], r);
