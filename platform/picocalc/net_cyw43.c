@@ -17,6 +17,8 @@
 #include "pico/lwip_nosys.h"
 #include "console.h"
 #include "hardware/exception.h"
+#include "hardware/timer.h"
+#include "hardware/structs/m33_eppb.h"
 #include "hardware/structs/io_bank0.h"
 #include <stdarg.h>
 #include "pico/rand.h"
@@ -685,23 +687,29 @@ static void clear_gpio_irqs(void) { clear_gpio_irqs_count(NULL); }
 
 /* ---- "where is it stuck" sampler (wifi diag only) ------------------ */
 
-/* SysTick fires every ~50 ms at top priority, even inside other interrupts.
- * About every 3 s it prints the code address that was running, so a
- * freeze shows where it is. */
-static volatile uint32_t tick_n, tick_every;
+/* A spare timer alarm routed to the NMI, which nothing can switch off
+ * (not even code running with interrupts disabled). Every 3 s it prints
+ * the code address that was running, so a freeze shows where it is. */
+static int stuck_alarm = -1;
+static volatile int stuck_on;
 
 void __attribute__((used)) stuck_report(uint32_t *frame, uint32_t exc_return)
 {
-    char msg[96];
-    if (++tick_n % tick_every) return;
-    snprintf(msg, sizeof(msg), "\n?? still busy: pc %08lx lr %08lx irq %lu%s\n", (unsigned long)frame[6],
-             (unsigned long)frame[5], (unsigned long)(frame[7] & 0x1ff),
-             (exc_return & 8) ? "" : " (inside an interrupt)");
+    char msg[120];
+    uint32_t primask, basepri;
+    timer0_hw->intr = 1u << stuck_alarm;
+    if (!stuck_on) return;
+    timer0_hw->alarm[stuck_alarm] = timer0_hw->timerawl + 3000000;
+    __asm volatile("mrs %0, primask" : "=r"(primask));
+    __asm volatile("mrs %0, basepri" : "=r"(basepri));
+    snprintf(msg, sizeof(msg), "\n?? still busy: pc %08lx lr %08lx exc %lu irqs %s%s\n", (unsigned long)frame[6],
+             (unsigned long)frame[5], (unsigned long)(frame[7] & 0x1ff), (primask & 1) ? "OFF" : "on",
+             (exc_return & 8) ? "" : " (in a handler)");
     con_puts(msg);
     con_flush();
 }
 
-static void __attribute__((naked)) stuck_isr(void)
+static void __attribute__((naked)) stuck_nmi(void)
 {
     __asm volatile(
         "tst lr, #4\n"
@@ -716,17 +724,16 @@ static void __attribute__((naked)) stuck_isr(void)
 
 static void stuck_watch(int on)
 {
-    static int installed;
-    volatile uint32_t *syst = (volatile uint32_t *)0xE000E010;   /* CSR, RVR, CVR */
-    volatile uint32_t *shpr3 = (volatile uint32_t *)0xE000ED20;
-    if (!on) { syst[0] = 0; return; }
-    if (!installed) { exception_set_exclusive_handler(SYSTICK_EXCEPTION, stuck_isr); installed = 1; }
-    *shpr3 &= 0x00ffffffu;                     /* SysTick priority 0 (highest) */
-    tick_every = 3000 / ((0xffffff / (clock_get_hz(clk_sys) / 1000)) + 1) + 1;
-    tick_n = 0;
-    syst[1] = 0xffffff;
-    syst[2] = 0;
-    syst[0] = 7;                               /* processor clock, interrupt, on */
+    if (stuck_alarm < 0) {
+        stuck_alarm = timer_hardware_alarm_claim_unused(timer0_hw, false);
+        if (stuck_alarm < 0) return;
+        exception_set_exclusive_handler(NMI_EXCEPTION, stuck_nmi);
+        timer0_hw->inte |= 1u << stuck_alarm;
+        eppb_hw->nmi_mask[0] |= 1u << (TIMER0_IRQ_0 + stuck_alarm);
+    }
+    stuck_on = on;
+    if (on) timer0_hw->alarm[stuck_alarm] = timer0_hw->timerawl + 3000000;
+    else timer0_hw->armed = 1u << stuck_alarm;          /* writing 1 disarms */
 }
 
 /* ---- wifi diag ------------------------------------------------------ */
