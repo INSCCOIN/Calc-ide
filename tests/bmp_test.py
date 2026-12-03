@@ -25,7 +25,8 @@ def check(work, name, im, save, w, h):
     fbf = os.path.join(work, "fb.raw")
     env = dict(os.environ, CALCIDE_ROOT=work, CALCIDE_BATCH="1", CALCIDE_SPLASH="1", CALCIDE_FB=fbf,
                CALCIDE_PF=os.path.join(work, "pf.bin"))
-    open(os.path.join(work, "CalcIDE.conf"), "w").write("splash_image = /%s\nsplash_ms = 100\n" % name)
+    os.makedirs(os.path.join(work, "bin", "settings"), exist_ok=True)
+    open(os.path.join(work, "bin", "settings", "settings.conf"), "w").write("splash_image = /%s\nsplash_ms = 100\n" % name)
     subprocess.run([IDE], input=b"", env=env, capture_output=True, timeout=30)
     fb = struct.unpack("<%dH" % (320 * 320), open(fbf, "rb").read())
     vw, vh = min(w, 320), min(h, 320)

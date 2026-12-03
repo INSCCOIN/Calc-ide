@@ -46,6 +46,14 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
+## New in 0.6
+
+| | |
+|:-:|:-:|
+| ![settings](settings.png)<br>`settings`: the settings app | ![settings page](settings-page.png)<br>A settings page (editor colours) |
+| ![scripts](scripts.png)<br>Pipes, `wc` and a shell script | ![maze](maze.png)<br>`maze` |
+| ![worldclock](worldclock.png)<br>`worldclock` | ![mqtt](mqtt.png)<br>`mqtt pub` and `mqtt sub` |
+
 ## Packages (0.51)
 
 Installed with `pkg install NAME`.

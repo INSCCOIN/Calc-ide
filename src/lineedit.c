@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 LeComplete le_complete;
+int le_keep_text;
 extern int con_scrolls;
 
 void le_history_add(LeHistory *h, const char *line)
@@ -73,12 +74,18 @@ int le_readline(char *buf, int max, const char *prompt, LeHistory *h)
     char saved[256];
     int mir;
     if (max < 2) return -1;
+    if (con_in_redirected()) return con_read_line(buf, max);
     if (prompt && prompt[0]) con_puts(prompt);
     mir = con_mirror(0);          /* redraws are not echoed to serial */
     v.sx = con_x();
     v.sy = con_y();
     v.shown = 0;
-    buf[0] = 0;
+    if (le_keep_text) {                 /* edit what is already in buf */
+        le_keep_text = 0;
+        buf[max - 1] = 0;
+        len = pos = (int)strlen(buf);
+        redraw(&v, buf, len, pos);
+    } else buf[0] = 0;
     hidx = h ? h->count : 0;
     saved[0] = 0;
     for (;;) {

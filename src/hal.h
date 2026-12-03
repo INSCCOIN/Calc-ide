@@ -34,7 +34,7 @@ enum {
 typedef uint16_t cell_t;
 
 void     hal_init(void);
-void     hal_reconfigure(void);         /* after /CalcIDE.conf is read */
+void     hal_reconfigure(void);         /* after the settings file is read */
 int      hal_safe_mode(void);           /* Esc held at power-on */
 int      hal_batch(void);               /* scripted host run (tests) */
 uint32_t hal_millis(void);
@@ -109,6 +109,15 @@ int         hal_pf_erase(int page);
  * hal_fw_install returns only on failure (it restarts on success). */
 const char *hal_fw_variant(void);
 int  hal_fw_install(const char *path, char *err, int errlen);
+/* the running firmware saved to a file (for rollback); 0 if it worked */
+int  hal_fw_save_current(const char *path, char *err, int errlen);
+/* Trial boots after an update. hal_trial_arm marks the next start as a
+ * trial; each start then counts (with the watchdog on, so a hang restarts),
+ * until hal_trial_end says the new firmware reached the prompt.
+ * hal_trial_boot is called once at boot: starts so far, 0 = no trial. */
+void hal_trial_arm(void);
+int  hal_trial_boot(void);
+void hal_trial_end(void);
 
 /* SD card */
 int  hal_sd_present(void);

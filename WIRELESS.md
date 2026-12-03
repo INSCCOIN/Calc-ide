@@ -34,7 +34,7 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 
 ## Getting started
 
-1. Flash **`dist/calcide-0.51-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.51-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
+1. Flash **`dist/calcide-0.6-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.6-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
 2. On first boot CalcIDE creates `/bin/wireless/` on the SD card, with the settings file and the trusted certificates.
 3. Look for networks, then join one:
 
@@ -241,6 +241,8 @@ Installing. Do not switch off; it restarts in about 20 s.
 - **Stand-alone (`.uf2`) build:** the new firmware is first written to spare flash and checked there. Only then is it copied over the running firmware, and CalcIDE restarts. The page file and the SD card are not touched. **Don't switch off during the last ~20 seconds.** If that happens, flash the `.uf2` by hand with BOOTSEL, as on the first install.
 - **SD boot launcher build:** the new `-sdboot.bin` replaces CalcIDE's `.bin` in the launcher's apps folder (it looks in `/pico2-apps`, `/pico1-apps`, `/apps` and `/`). Type `exit` and pick it in the menu.
 
+**Rollback.** Before installing, `update` keeps the running firmware in `/bin/update/previous.bin` (on the SD launcher build: the old `.bin`). The new firmware then starts on trial: CalcIDE shows `New firmware: start 1 of 3 on trial`, and once it reaches the prompt the trial is over. If it hangs or crashes 3 starts in a row (a watchdog restarts it after 8 s without progress), the previous firmware is put back by itself. `update rollback` goes back by hand at any time; the version you leave is kept, so a second `update rollback` returns to it. The SD launcher build has no automatic rollback: pick another `.bin` in the launcher menu.
+
 `update check` only reports. `update -y` doesn't ask. `update file NAME.bin` installs a firmware file that's already on the SD card, for example one copied there from a PC. That works on every board, without Wi-Fi.
 
 ## date: the network clock
@@ -352,7 +354,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.51-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.6-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".

@@ -42,7 +42,13 @@ static int esc_boot;                 /* Esc held at power-on: safe mode */
 
 uint32_t hal_millis(void) { return to_ms_since_boot(get_absolute_time()); }
 uint64_t hal_micros(void) { return to_us_since_boot(get_absolute_time()); }
-void hal_sleep_ms(int ms) { if (ms > 0) sleep_ms((uint32_t)ms); }
+static int trial_on;                     /* the watchdog is counting a trial boot */
+void hal_sleep_ms(int ms)
+{
+    if (trial_on) watchdog_update();     /* waiting is not hanging */
+    if (ms > 0) sleep_ms((uint32_t)ms);
+    if (trial_on) watchdog_update();
+}
 
 /* ------------------------------------------------------------------ */
 /* display                                                             */
@@ -598,6 +604,55 @@ int hal_fw_install(const char *path, char *err, int errlen)
 #endif
 }
 
+/* the running image, from the start of flash to the end of the binary */
+int hal_fw_save_current(const char *path, char *err, int errlen)
+{
+#ifdef CALCIDE_SDBOOT
+    (void)path;
+    snprintf(err, (size_t)errlen, "the SD boot launcher keeps apps on the SD card");
+    return 1;
+#else
+    uint32_t len = (uint32_t)((uintptr_t)&__flash_binary_end - XIP_BASE), off;
+    vfile *f = vfs_open(path, "w");
+    if (!f) { snprintf(err, (size_t)errlen, "cannot write %s: %s", path, vfs_error()); return 1; }
+    for (off = 0; off < len; off += 4096) {
+        int n = (int)(len - off > 4096 ? 4096 : len - off);
+        memcpy(fw_sector, (const void *)(XIP_BASE + off), (size_t)n);
+        if (vfs_write(f, fw_sector, n) != n) {
+            vfs_close(f);
+            vfs_remove(path);
+            snprintf(err, (size_t)errlen, "SD card write failed: %s", vfs_error());
+            return 1;
+        }
+    }
+    vfs_close(f);
+    return 0;
+#endif
+}
+
+/* watchdog scratch registers 0 and 1 survive a watchdog restart (and the
+ * restart fw_commit does); a power cycle clears them */
+#define TRIAL_MAGIC 0xCA1C7E57u
+
+void hal_trial_arm(void)
+{
+    watchdog_hw->scratch[0] = TRIAL_MAGIC;
+    watchdog_hw->scratch[1] = 0;
+}
+
+int hal_trial_boot(void)
+{
+    return watchdog_hw->scratch[0] == TRIAL_MAGIC ? (int)watchdog_hw->scratch[1] : 0;
+}
+
+void hal_trial_end(void)
+{
+    watchdog_hw->scratch[0] = 0;
+    watchdog_hw->scratch[1] = 0;
+    hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+    trial_on = 0;
+}
+
 int hal_sd_present(void) { return sd_ready(); }
 int hal_sd_hc(void) { return sd_is_hc(); }
 
@@ -656,6 +711,13 @@ int main(void)
      * unnoticed, but the SDK's timers then never free their alarms and the
      * Wi-Fi stack (which runs from interrupts) locks up. */
     __asm volatile("cpsie i" : : : "memory");
+    /* new firmware on trial (see update.c): count this start, and let the
+     * watchdog restart us if it hangs before reaching the prompt */
+    if (watchdog_hw->scratch[0] == TRIAL_MAGIC) {
+        watchdog_hw->scratch[1]++;
+        trial_on = 1;
+        watchdog_enable(8000, 1);
+    }
     run_on_big_stack();
 }
 

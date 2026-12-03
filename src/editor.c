@@ -631,7 +631,7 @@ static void help(void)
         "F5/Ctrl+R compile and run",
         "Esc/Ctrl+Q quit",
         "",
-        "Colours: /CalcIDE.conf (see 'set')",
+        "Colours: the settings app (settings)",
         "",
         "Press any key",
         0

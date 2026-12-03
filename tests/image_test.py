@@ -34,7 +34,7 @@ mount inner.img
 mv fib.c D:/fib.c
 ls D:
 ls
-cp /CalcIDE.conf E:/x.c
+cp /bin/settings/settings.conf E:/x.c
 cd /
 rm g.img
 unmount G:

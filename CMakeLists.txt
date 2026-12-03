@@ -48,6 +48,8 @@ add_custom_command(
 add_executable(calcide
     src/main.c
     src/shell.c
+    src/script.c
+    src/settings.c
     src/editor.c
     src/tracker.c
     src/xfer.c
@@ -158,6 +160,6 @@ endif()
 pico_enable_stdio_usb(calcide 1)
 pico_enable_stdio_uart(calcide 0)
 pico_set_program_name(calcide "CalcIDE")
-pico_set_program_version(calcide "0.51")
+pico_set_program_version(calcide "0.6")
 pico_set_program_description(calcide "On-device C IDE for the ClockworkPi PicoCalc")
 pico_add_extra_outputs(calcide)

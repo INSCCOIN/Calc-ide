@@ -16,6 +16,9 @@ typedef struct {
 typedef int (*LeComplete)(const char *line, int pos, char *out, int cap);
 extern LeComplete le_complete;
 
+/* set to 1 before le_readline to start from the text already in buf */
+extern int le_keep_text;
+
 /* Returns the length of the line, or -1 if it was cancelled (Ctrl+C/ESC on
  * an empty line). The prompt is printed first. */
 int  le_readline(char *buf, int max, const char *prompt, LeHistory *h);

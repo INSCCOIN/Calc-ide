@@ -14,6 +14,13 @@
  *   SD boot launcher builds: the .bin replaces CalcIDE's .bin in the
  *     launcher's apps folder on the SD card.
  * `update file X.bin` installs a .bin from the SD card (any board).
+ *
+ * Rollback: before installing, the running firmware is saved as
+ * /bin/update/previous.bin. The new one then starts "on trial" (hal.h): if
+ * it fails to reach the prompt three times (it hangs, crashes or the
+ * watchdog restarts it), the fourth start puts previous.bin back.
+ * `update rollback` does the same by hand. (SD boot launcher builds keep
+ * the old .bin instead and have no automatic rollback.)
  */
 #include <stdint.h>
 #include "netcmds.h"
@@ -31,7 +38,10 @@
 #include "mbedtls/sha256.h"
 #endif
 
-#define UPD_DIR "/bin/update"
+#define UPD_DIR  "/bin/update"
+#define PREV_BIN UPD_DIR "/previous.bin"
+#define PREV_TXT UPD_DIR "/previous.txt"
+#define TRIES    3
 
 /* 1 if a is newer than b ("0.10" > "0.9" > "0.35"? numbers compare per part) */
 int version_newer(const char *a, const char *b)
@@ -113,12 +123,12 @@ static int check_file(const char *path, const Latest *L, char *err, int errlen)
     return 1;
 }
 
-/* SD boot launcher: the apps folder that holds CalcIDE's .bin */
-static int launcher_install(const char *path, const char *name)
+/* SD boot launcher: the .bin of CalcIDE in its apps folder, or "" */
+static void find_launcher_bin(char *found)
 {
     static const char *const dirs[] = {"/pico2-apps", "/pico1-apps", "/apps", "/"};
-    char found[VFS_PATH] = "", dst[VFS_PATH];
     int i;
+    found[0] = 0;
     for (i = 0; i < 4 && !found[0]; i++) {
         void *d = vfs_opendir(dirs[i]);
         vdirent e;
@@ -126,11 +136,17 @@ static int launcher_install(const char *path, const char *name)
         while (vfs_readdir(d, &e) == 1)
             if (!e.isdir && !strncasecmp(e.name, "calcide", 7) && strlen(e.name) > 4 &&
                 !strcasecmp(e.name + strlen(e.name) - 4, ".bin")) {
-                snprintf(found, sizeof found, "%s/%s", strcmp(dirs[i], "/") ? dirs[i] : "", e.name);
+                snprintf(found, VFS_PATH, "%s/%s", strcmp(dirs[i], "/") ? dirs[i] : "", e.name);
                 break;
             }
         vfs_closedir(d);
     }
+}
+
+static int launcher_install(const char *path, const char *name)
+{
+    char found[VFS_PATH], dst[VFS_PATH];
+    find_launcher_bin(found);
     if (found[0]) {
         char dir[VFS_PATH];
         snprintf(dir, sizeof dir, "%s", found);
@@ -150,35 +166,159 @@ static int launcher_install(const char *path, const char *name)
     return 0;
 }
 
+static int sdboot(void) { return strstr(hal_fw_variant(), "-sdboot") != 0; }
+
+/* the firmware running now, kept for `update rollback` */
+static int save_previous(char *err, int errlen)
+{
+    char txt[200];
+    int r;
+    vfs_mkdirs(UPD_DIR);
+    if (sdboot()) {
+        char found[VFS_PATH];
+        find_launcher_bin(found);
+        if (!found[0]) { snprintf(err, (size_t)errlen, "no CalcIDE .bin in the launcher's folder"); return 1; }
+        r = !vfs_copy(found, PREV_BIN);
+        if (r) snprintf(err, (size_t)errlen, "cannot copy %.100s: %s", found, vfs_error());
+        snprintf(txt, sizeof txt, "version %s\nvariant %s\nname %s\n", CALCIDE_VERSION, hal_fw_variant(), vfs_basename(found));
+    } else {
+        con_puts("keeping this firmware for rollback...");
+        con_flush();
+        r = hal_fw_save_current(PREV_BIN, err, errlen);
+        con_puts(r ? "\n" : " done\n");
+        snprintf(txt, sizeof txt, "version %s\nvariant %s\nname calcide-%s-%s.bin\n", CALCIDE_VERSION,
+                 hal_fw_variant(), CALCIDE_VERSION, hal_fw_variant());
+    }
+    if (!r) vfs_save(PREV_TXT, txt, (int)strlen(txt));
+    return r;
+}
+
+static void prev_info(char *version, char *name)
+{
+    char *t = vfs_load(PREV_TXT, 0, 0), *p;
+    strcpy(version, "?");
+    name[0] = 0;
+    if (!t) return;
+    if ((p = strstr(t, "version "))) sscanf(p + 8, "%15s", version);
+    if ((p = strstr(t, "name "))) sscanf(p + 5, "%95s", name);
+    free(t);
+}
+
 static int install(const char *path, int yes)
 {
     char err[160];
-    if (strstr(hal_fw_variant(), "-sdboot"))
-        return launcher_install(path, vfs_basename(path));
-    if (!yes && !ask_yes("Install it now? CalcIDE restarts when it is done.")) {
+    if (!yes && !ask_yes(sdboot() ? "Install it now?" : "Install it now? CalcIDE restarts when it is done.")) {
         con_printf("Not installed. Later: update file %s\n", path);
         return 0;
     }
+    if (save_previous(err, sizeof err)) {
+        con_printf("update: no rollback copy: %s\n", err);
+        if (!yes && !ask_yes("Install anyway, without a way back?")) return 1;
+    }
+    if (sdboot()) return launcher_install(path, vfs_basename(path));
+    hal_trial_arm();                            /* the new one starts on trial */
     hal_fw_install(path, err, sizeof err);      /* returns only on failure */
+    hal_trial_end();
     con_printf("update: %s\n", err);
     return 1;
+}
+
+/* update rollback: the saved firmware back (and this one saved instead) */
+static int rollback(int yes)
+{
+    char err[160], version[16], name[96], tmp[] = UPD_DIR "/rollback.bin";
+    if (!vfs_stat(PREV_BIN, 0, 0)) {
+        con_puts("update: there is no earlier firmware to go back to\n"
+                 "  (it is kept in " PREV_BIN " when update installs a new one)\n");
+        return 1;
+    }
+    prev_info(version, name);
+    con_printf("Go back from CalcIDE %s to %s?\n", CALCIDE_VERSION, version);
+    if (!yes && !ask_yes("Roll back now?")) return 0;
+    vfs_remove(tmp);
+    if (!vfs_rename(PREV_BIN, tmp)) { con_printf("update: %s\n", vfs_error()); return 1; }
+    if (save_previous(err, sizeof err)) con_printf("update: (this version is not kept: %s)\n", err);
+    if (sdboot()) {
+        int r = launcher_install(tmp, name[0] ? name : "calcide-previous.bin");
+        vfs_remove(tmp);
+        return r;
+    }
+    hal_trial_end();                            /* an older firmware knows no trials */
+    hal_fw_install(tmp, err, sizeof err);
+    con_printf("update: %s\n", err);
+    vfs_rename(tmp, PREV_BIN);
+    return 1;
+}
+
+/* at boot, before anything that could hang: count a trial start, and
+ * roll back after TRIES failed ones */
+static int trial_boots;
+
+void update_boot_check(void)
+{
+    char err[160], version[16], name[96];
+    trial_boots = hal_trial_boot();
+    if (!trial_boots) return;
+    if (trial_boots <= TRIES) {
+        con_set_fg(11);
+        con_printf("New firmware: start %d of %d on trial\n", trial_boots, TRIES);
+        con_default_color();
+        con_flush();
+#ifndef PICO_BUILD
+        if (getenv("CALCIDE_FAIL_BOOT")) { con_flush(); exit(3); }   /* tests: a firmware that never starts */
+#endif
+        return;
+    }
+    hal_trial_end();
+    con_set_fg(9);
+    con_printf("The new firmware did not start %d times.\n", TRIES);
+    con_default_color();
+    if (!vfs_mounted() || !vfs_stat(PREV_BIN, 0, 0)) {
+        con_puts("There is no saved firmware to go back to (" PREV_BIN ").\n");
+        trial_boots = 0;
+        return;
+    }
+    prev_info(version, name);
+    con_printf("Going back to CalcIDE %s...\n", version);
+    con_flush();
+    hal_sleep_ms(1500);
+    hal_fw_install(PREV_BIN, err, sizeof err);  /* returns only on failure */
+    con_printf("rollback failed: %s\n", err);
+    trial_boots = 0;
+}
+
+/* the prompt is near: the new firmware works */
+void update_boot_ok(void)
+{
+    if (!trial_boots) return;
+    hal_trial_end();
+    trial_boots = 0;
+    con_set_fg(10);
+    con_puts("New firmware started fine. (update rollback goes back)\n\n");
+    con_default_color();
 }
 
 int c_update(int argc, char **argv)
 {
     char err[160], path[VFS_PATH];
     Latest L;
-    int yes = 0, check = 0, i;
+    int yes = 0, check = 0, back = 0, i;
     const char *file = 0;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-y")) yes = 1;
         else if (!strcmp(argv[i], "check")) check = 1;
         else if (!strcmp(argv[i], "file") && i + 1 < argc) file = argv[++i];
+        else if (!strcmp(argv[i], "rollback") || !strcmp(argv[i], "--rollback")) back = 1;
         else {
-            con_puts("usage: update [check] [-y] | update file FIRMWARE.bin\n"
-                     "  checks for new CalcIDE firmware, downloads and installs it\n");
+            con_puts("usage: update [check] [-y] | update file FIRMWARE.bin | update rollback\n"
+                     "  checks for new CalcIDE firmware, downloads and installs it;\n"
+                     "  rollback goes back to the firmware before the last update\n");
             return 1;
         }
+    }
+    if (back) {
+        if (!vfs_mounted()) { con_puts("update: no SD card\n"); return 1; }
+        return rollback(yes);
     }
     if (file) {
         if (!vfs_resolve(file, path) || !vfs_stat(path, 0, 0)) { con_printf("update: no such file: %s\n", file); return 1; }

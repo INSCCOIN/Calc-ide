@@ -1,8 +1,12 @@
-/* config.h - system settings, kept in /CalcIDE.conf on the SD card. */
+/* config.h - system settings, kept in /bin/settings/settings.conf on the
+ * SD card (the `settings` app edits them; older versions used /CalcIDE.conf,
+ * which is moved there at boot). */
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#define CONF_PATH "/CalcIDE.conf"
+#define CONF_DIR  "/bin/settings"
+#define CONF_PATH CONF_DIR "/settings.conf"
+#define CONF_OLD  "/CalcIDE.conf"
 #define CONF_MAX_ALIAS 24
 
 #include "vfs.h"
@@ -60,6 +64,7 @@ void conf_defaults(void);
 int  conf_load(void);           /* 1 if the file was read */
 int  conf_save(void);
 int  conf_set(const char *key, const char *val);   /* 0 if unknown key */
+int  conf_get(const char *key, char *out, int cap); /* 0 if unknown key */
 void conf_print(void);
 int  conf_color(const char *name);                 /* name or number, -1 if bad */
 const char *conf_color_name(int c);

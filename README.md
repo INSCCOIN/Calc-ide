@@ -1,4 +1,4 @@
-# CalcIDE 0.51
+# CalcIDE 0.6
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -26,6 +26,25 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
 
+## New in 0.6: settings app, pipes and scripts, update rollback
+
+- **`settings`**: a full-screen settings app. Pick a page (display, editor, colours, sound, system, screen, wireless, clock, packages) with the arrow keys and change values with Left/Right or Enter. Every change is applied and saved at once. `settings colours` opens one page directly.
+- **Settings moved to `/bin/settings/settings.conf`.** An old `/CalcIDE.conf` is moved there automatically at the first boot of 0.6, with its values kept. `set`, `color`, `alias` and the rest work as before. Package settings (such as `mqtt`'s) live in `/bin/settings` too. Wi-Fi settings stay in `/bin/wireless`.
+- **Pipes and redirection:** `cmd | cmd`, `> FILE`, `>> FILE`, `< FILE`, with the new filters `grep` (`-i -v -c -n -q`), `head`, `tail`, `wc`, `sort` (`-r -n -f -u`). Example: `ls /calcide/examples | grep -c .c`.
+- **Shell scripts:** `sh FILE.sh ARGS`, or type a script's name if it's in the current folder or `/bin`. Scripts have variables (`n=1`, `$1`, `$#`, `$?`, `$(cmd)`), `let n = $n + 1`, `read NAME`, `if`/`else`/`end`, `while`, `for X in a b *.c 1..10`, `break`, `continue` and `exit N`. See [commands.md](commands.md#pipes-and-scripts).
+- **Update rollback:** before `update` installs new firmware it keeps the running one in `/bin/update/previous.bin`. The new firmware starts "on trial": if it doesn't reach the prompt 3 times in a row, CalcIDE puts the previous firmware back by itself. `update rollback` goes back by hand.
+- **Three new packages:**
+
+  | Package | What it does |
+  |---|---|
+  | `worldclock` | The time in 30 cities, with their summer time rules: `worldclock`, `worldclock tokyo london`, `worldclock list`. Needs the clock set (`date sync`). |
+  | `mqtt` | An MQTT client: `mqtt set host broker.local`, `mqtt pub home/temp 21.5`, `mqtt sub home/#`. Pico 2 W. |
+  | `maze` | Find the way out of random mazes that grow every level. `H` shows the way (costs 10 s). Best times are kept. |
+
+| | | |
+|:-:|:-:|:-:|
+| ![settings](docs/settings.png)<br>`settings` | ![scripts](docs/scripts.png)<br>Pipes and scripts | ![maze](docs/maze.png)<br>`maze` |
+
 ## New in 0.51: more packages, tidier pkg
 
 - **Seven new packages**, installed with `pkg install NAME` and run by typing the name:
@@ -51,7 +70,7 @@ More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
 
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
-These need the Pico 2 W firmware (`calcide-0.51-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+These need the Pico 2 W firmware (`calcide-0.6-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
 
 - **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
 - **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn` (0.51 adds seven more). [pkg/README.md](pkg/README.md) explains how to make one.
@@ -155,7 +174,7 @@ play T128 IPLS L8 [E5 G5 A5 G5]x2 | ITRI V9 A2/2 F2/2 | [K HH SN HH]x2
 - [Quick start](#quick-start)
 - [The display](#the-display)
 - [The editor](#the-editor)
-- [Settings: CalcIDE.conf](#settings-calcideconf)
+- [Settings: settings.conf](#settings-settingsconf)
 - [The page file](#the-page-file)
 - [Memory](#memory)
 - [Building](#building)
@@ -167,14 +186,14 @@ The full command reference is in **[commands.md](commands.md)**. The C dialect, 
 
 ## What's in it
 
-- **A shell** with 48 commands, plus DOS and Linux synonyms (`dir`/`ls`, `del`/`rm`, `type`/`cat`, ...), for 64 command names in all. These include the system commands you asked for (`battery`, `shutdown`, `reset`, `width`, `cls`, `color`/`theme`, `font`, `cursor`, `beep`, `mute`, `df`, `tree`, `sd`, `mount`/`unmount`, `sync`, `mem`/`free`, `uptime`, `version`, `temp`, `clock`, `exit`, `bye`, `history`, `alias`, `help`) and Linux/DOS-style file commands (`ls`/`dir`, `cd`, `mkdir`, `rm`, `cp`, `mv`, `cat`, `more`, ...). The shell also has command history, tab completion and aliases.
+- **A shell** with 55 commands, pipes, redirection and scripts, plus DOS and Linux synonyms (`dir`/`ls`, `del`/`rm`, `type`/`cat`, ...), for 71 command names in all. These include the system commands you asked for (`battery`, `shutdown`, `reset`, `width`, `cls`, `color`/`theme`, `font`, `cursor`, `beep`, `mute`, `df`, `tree`, `sd`, `mount`/`unmount`, `sync`, `mem`/`free`, `uptime`, `version`, `temp`, `clock`, `exit`, `bye`, `history`, `alias`, `help`) and Linux/DOS-style file commands (`ls`/`dir`, `cd`, `mkdir`, `rm`, `cp`, `mv`, `cat`, `more`, ...). The shell also has command history, tab completion and aliases.
 - **A full-screen editor** with line numbers, syntax colouring (keywords, types, strings, comments, numbers, preprocessor), auto-indent, auto-closing brackets and quotes, Ctrl+F search, go-to-line, line cut/copy/paste, several files open as tabs, and a status line showing the file name, cursor position and free memory in KB. **F5** compiles and runs; a compile error jumps straight to the offending line, opening the right file if the error is in a header.
 - **A C compiler** (Tiny-C dialect, closer to "most of C") that runs on the RP2350. It handles `char`, `short`, `int`, `long`, 64-bit `long long`, `unsigned`, 32-bit `float` and 64-bit `double`, structs, unions, enums, typedefs, pointers to pointers, function pointers, arrays (multi-dimensional too), designated initializers, compound literals, variadic functions, `malloc`/`free`, `setjmp`/`longjmp`, `switch`, `goto`, `static`, and a real preprocessor with `#include`, `#define` (with parameters and `#` stringizing), `#if`/`#ifdef`/`#elif`. Comments can be `//`, `/* */` or `##`. Compile errors show the line with a caret, and up to 10 are reported at once.
 - **It is self-hosting.** The compiler is written in the dialect it accepts. Compiled by itself and run on the VM, it produces a byte-identical copy of itself. The test suite checks this on every run.
 - **A bytecode VM** with runtime checks. It catches null pointers, out-of-bounds memory access, stack overflow, division by zero, bad `free()`, and calls through null function pointers. Errors report the function and source line, and Ctrl+C breaks out of any program.
 - **167 built-in functions**: stdio (including files on the SD card), string, ctype, stdlib, math, and PicoCalc hardware (screen, colours, keyboard, sound, melodies, WAV files, GPIO, UART, backlight, battery, CPU speed, temperature, pixels, and the page file).
 - **A page file (`pf`)**: 768 KB of on-board flash for named objects. It stores text, data and even programs, which can run straight from flash. The design follows CalcOS's STORE.
-- **All settings live in `/CalcIDE.conf`** in the root of the SD card: colours (shell and editor syntax colours), width/font, cursor, sound, backlight, idle and run clock speeds, boot screen, break key, memory sizes, prompt, autoexec and aliases.
+- **All settings live in `/bin/settings/settings.conf`** on the SD card (and the `settings` app edits them): colours (shell and editor syntax colours), width/font, cursor, sound, backlight, idle and run clock speeds, boot screen, break key, memory sizes, prompt, autoexec and aliases.
 
 ## Downloads and flashing
 
@@ -182,15 +201,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.51-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.51-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.51-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.51-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.51-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.51-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.51-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-0.6-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.6-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.6-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.6-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.6-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.6-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.6-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-0.51.zip` | Everything above plus the full source and documentation |
+| `calcide-0.6.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 
@@ -201,7 +220,7 @@ The RP2350 is the main target. The RP2040 build has the same features, but it ha
 ## First boot
 
 1. Put a FAT32 (or exFAT/FAT16) formatted SD card in the PicoCalc and switch on.
-2. CalcIDE creates `/CalcIDE.conf` with default settings and shows the banner.
+2. CalcIDE creates `/bin/settings/settings.conf` with default settings and shows the banner.
 3. Type **`install`**. This writes the example programs to `/calcide/examples/` and the compiler's own source to `/calcide/cc/`. Both are built into the firmware.
 4. Type `cd /calcide/examples`, then `run hello.c`.
 
@@ -266,9 +285,9 @@ There are 16 colours with the CGA/DOS palette, and the console understands ANSI 
 
 Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: file name (with `*` if modified), line, column and free memory in KB.
 
-## Settings: CalcIDE.conf
+## Settings: settings.conf
 
-`/CalcIDE.conf` is plain text in `key = value` form, with `#` comments. CalcIDE writes it whenever you change a setting from the shell (`color`, `width`, `cursor`, `mute`, `alias`, `set ...`). You can also edit it in the editor: `edit /CalcIDE.conf`, then `set reload`. Colours accept 0–15 or a name (`black red green brown blue magenta cyan lightgray darkgray lightred lightgreen yellow lightblue lightmagenta lightcyan white`).
+`/bin/settings/settings.conf` is plain text in `key = value` form, with `#` comments. CalcIDE writes it whenever you change a setting from the shell (`settings`, `color`, `width`, `cursor`, `mute`, `alias`, `set ...`). You can also edit it in the editor: `edit /bin/settings/settings.conf`, then `set reload`. (Before 0.6 it was `/CalcIDE.conf`; that file is moved here automatically.) Colours accept 0–15 or a name (`black red green brown blue magenta cyan lightgray darkgray lightred lightgreen yellow lightblue lightmagenta lightcyan white`).
 
 | Key | Default | Meaning |
 |---|---|---|

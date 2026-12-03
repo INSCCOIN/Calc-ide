@@ -94,6 +94,56 @@ uint32_t hal_host_time(void) { return getenv("CALCIDE_NOCLOCK") ? 0 : (uint32_t)
 
 const char *hal_fw_variant(void) { return "pc"; }
 
+/* the PC build has no firmware of its own: CALCIDE_FW_CURRENT names a file
+ * that stands for it (tests) */
+int hal_fw_save_current(const char *path, char *err, int errlen)
+{
+    const char *cur = getenv("CALCIDE_FW_CURRENT");
+    FILE *in;
+    vfile *out;
+    char buf[4096];
+    size_t n;
+    if (!cur) { snprintf(err, (size_t)errlen, "the PC build has no firmware to keep"); return 1; }
+    if (!(in = fopen(cur, "rb"))) { snprintf(err, (size_t)errlen, "cannot read %s", cur); return 1; }
+    if (!(out = vfs_open(path, "w"))) { fclose(in); snprintf(err, (size_t)errlen, "cannot write %s", path); return 1; }
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) vfs_write(out, buf, (int)n);
+    fclose(in);
+    vfs_close(out);
+    return 0;
+}
+
+/* trial boots: a counter in a file next to the page file */
+static void trial_path(char *out, size_t cap) { snprintf(out, cap, "%s.trial", pf_path ? pf_path : "pagefile.bin"); }
+
+void hal_trial_arm(void)
+{
+    char p[512];
+    FILE *f;
+    trial_path(p, sizeof p);
+    if ((f = fopen(p, "w"))) { fputs("0\n", f); fclose(f); }
+}
+
+int hal_trial_boot(void)
+{
+    char p[512];
+    FILE *f;
+    int n = 0;
+    trial_path(p, sizeof p);
+    if (!(f = fopen(p, "r"))) return 0;
+    if (fscanf(f, "%d", &n) != 1) n = 0;
+    fclose(f);
+    n++;
+    if ((f = fopen(p, "w"))) { fprintf(f, "%d\n", n); fclose(f); }
+    return n;
+}
+
+void hal_trial_end(void)
+{
+    char p[512];
+    trial_path(p, sizeof p);
+    remove(p);
+}
+
 /* the PC build cannot flash a Pico; for the tests, CALCIDE_FW_OUT names a
  * file that receives the image instead */
 int hal_fw_install(const char *path, char *err, int errlen)

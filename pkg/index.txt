@@ -31,11 +31,23 @@ desc: Look inside any file in hex: hexview FILE
 files: hexview.c
 run: hexview.c
 
+name: maze
+version: 1.0
+desc: Find the way out of mazes that grow level by level
+files: maze.c
+run: maze.c
+
 name: mines
 version: 1.0
 desc: Find the hidden mines from the numbers around them
 files: mines.c
 run: mines.c
+
+name: mqtt
+version: 1.0
+desc: MQTT client: mqtt pub TOPIC MSG, mqtt sub TOPIC (Wi-Fi)
+files: mqtt.c
+run: mqtt.c
 
 name: notes
 version: 1.0
@@ -66,3 +78,9 @@ version: 1.0
 desc: Weather from wttr.in: weather [PLACE]
 files: weather.c
 run: weather.c
+
+name: worldclock
+version: 1.0
+desc: Time in 30 cities with summer time: worldclock [CITY...]
+files: worldclock.c
+run: worldclock.c

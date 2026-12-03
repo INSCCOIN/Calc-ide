@@ -17,6 +17,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 - [Wireless (Pico 2 W)](#wireless-pico-2-w)
 - [Date and time](#date-and-time)
 - [Shell conveniences](#shell-conveniences)
+- [Pipes and scripts](#pipes-and-scripts)
 - [Settings: set](#settings-set)
 
 ## Line editing keys
@@ -49,6 +50,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `backlight [N] [KBD]` | Screen backlight 0–255, and optionally the keyboard backlight. Saved. |
 | `exit` | Leave CalcIDE. The Pico restarts, which with the PicoCalc SD boot launcher installed lands back in its menu. A stand-alone install just restarts CalcIDE. |
 | `bye` | Say goodbye and power off. |
+| `settings [PAGE]` | The full-screen settings app. Pages: display, editor, colours, sound, system, screen, wireless, clock, packages. Up/Down pick, Left/Right or Enter change, Esc goes back. Changes are saved at once. |
 | `bootsel` | Reboot into the RP2350/RP2040 USB bootloader to flash a new `.uf2`. |
 
 ```
@@ -103,7 +105,7 @@ CPU clock: 150.000 MHz
 | `df` | Total, used and free space on the SD card, and on each image drive. |
 | `tree [DIR]` | Directory tree with file sizes, the totals, and SD card usage. |
 | `sd`, `sdcard` | Card information: present, SDHC/SDSC, mounted, file system (FAT16/FAT32/exFAT), label, size, free. |
-| `mount` | Mount the card (after swapping cards), reload `/CalcIDE.conf`, and list the drives. |
+| `mount` | Mount the card (after swapping cards), reload the settings, and list the drives. |
 | `mount IMAGE.img [D:] [ro]` | Mount a FAT disk image file as a drive letter (see *Disk images and drive letters* below). `mount --image IMAGE.img D:` also works. |
 | `unmount D:` | Unmount an image drive. |
 | `unmount`, `umount` | Unmount every image drive, then flush and unmount the card so it can be removed safely. |
@@ -356,6 +358,7 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `update` | Checks for new CalcIDE firmware, asks, downloads it, checks its SHA-256 and installs it. The `.uf2` build flashes itself and restarts. The SD boot build replaces its `.bin` in the launcher's apps folder. |
 | `update check` / `update -y` | Only reports whether there is a newer version / installs without asking. |
 | `update file X.bin` | Installs a firmware `.bin` from the SD card. This works on every board, even without Wi-Fi. |
+| `update rollback` | Go back to the firmware kept in `/bin/update/previous.bin` by the last update. A new firmware that fails to start 3 times is rolled back automatically. |
 
 ## Date and time
 
@@ -379,7 +382,7 @@ C programs: `time(0)` returns Unix time once the clock is set (seconds since pow
 | `history [-c]` | Numbered command history; `-c` clears it, including the saved copy. History is saved to `/calcide/history.txt` (at most 16 KB, oldest first to go) and reloaded at boot; `set history_save 0` turns that off. |
 | `!!`, `!N` | Repeat the last command, or command number N. |
 | `alias` | List aliases. |
-| `alias NAME=COMMAND` | Define an alias (saved in `/CalcIDE.conf`). Words typed after the alias are appended. |
+| `alias NAME=COMMAND` | Define an alias (saved in `/bin/settings/settings.conf`). Words typed after the alias are appended. |
 | `alias NAME COMMAND...` | The same, without `=`. |
 | `unalias NAME` | Remove an alias. |
 | `echo TEXT` | Print text. |
@@ -392,17 +395,58 @@ C programs: `time(0)` returns Unix time once the clock is set (seconds since pow
 /calcide/examples> ll
 ```
 
+## Pipes and scripts
+
+| Syntax / command | What it does |
+|---|---|
+| `A \| B` | B reads what A prints. Several stages work: `cat log.txt \| grep -i err \| wc -l`. |
+| `CMD > FILE`, `CMD >> FILE` | Write (or append) the output to a file. |
+| `CMD < FILE` | The command reads its input (keys, `gets`, `read`) from a file. |
+| `grep [-i -v -c -n -q] TEXT [FILE...]` | Lines containing TEXT. `-i` any case, `-v` the others, `-c` count, `-n` line numbers, `-q` quiet (only the result code). |
+| `head [-N] [FILE]`, `tail [-N] [FILE]` | The first or last N lines (10). |
+| `wc [-l -w -c] [FILE...]` | Count lines, words and bytes. |
+| `sort [-r -n -f -u] [FILE]` | Sort lines: reverse, numeric, ignore case, drop repeats. |
+| `sh FILE [ARGS]` | Run a script. A script in the current folder or `/bin` (`NAME.sh`) also runs by typing `NAME`. |
+
+Scripts are one command per line, with `#` comments, and:
+
+| In a script | Meaning |
+|---|---|
+| `NAME=value`, `$NAME`, `${NAME}` | Variables. |
+| `$1`..`$9`, `$0`, `$#`, `shift` | Arguments, script name, how many. |
+| `$?` | The last command's result (0 = it worked). |
+| `$(cmd)` | The output of a command. |
+| `let N = EXPR` | Integer arithmetic: `+ - * / %` and brackets. |
+| `read NAME` | Read a line into a variable. |
+| `if COND` / `else` / `end` | `fi` works as `end`. |
+| `while COND` / `end` | `done` works as `end`. `break`, `continue`. |
+| `for X in a b *.c 1..10` / `end` | Words, file patterns and number ranges. |
+| `exit [N]` | Stop, with result N. |
+
+A condition is a comparison (`$n < 10`, `$a == yes`, `!=`, `<=`, `>=`, `>`), `exists PATH`, `isdir PATH`, `isfile PATH`, `ok`/`failed` (the last command), `true`/`false`, `not COND`, or any command (true if it worked, such as `grep -q x f.txt`).
+
+```
+# backup.sh: copy every .c file to /backup
+mkdir /backup
+n=0
+for f in *.c
+  cp $f /backup/$f
+  let n = $n + 1
+end
+echo copied $n files
+```
+
 ## Settings: set
 
 | Command | What it does |
 |---|---|
 | `set` | List every setting and its value. |
-| `set KEY VALUE`, `set KEY=VALUE` | Change a setting, apply it, and save `/CalcIDE.conf`. |
+| `set KEY VALUE`, `set KEY=VALUE` | Change a setting, apply it, and save `/bin/settings/settings.conf`. |
 | `set save` | Write the file now. |
 | `set reload` | Re-read the file (after editing it by hand). |
 | `set defaults` | Back to the factory settings. |
 
-The keys are listed in the README under *Settings: CalcIDE.conf*. Some examples:
+The keys are listed in the README under *Settings: settings.conf*. Some examples:
 
 ```
 /> set tabsize 2

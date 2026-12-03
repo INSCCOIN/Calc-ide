@@ -1,6 +1,6 @@
 /* main.c - CalcIDE boot sequence.
  *
- * Boot order: hardware, SD card, /CalcIDE.conf (created with defaults on
+ * Boot order: hardware, SD card, /bin/settings/settings.conf (created with defaults on
  * first boot), console, banner, the autoexec command, then the shell.
  */
 #include "hal.h"
@@ -49,6 +49,7 @@ int calcide_main(void)
     hal_backlight(g_conf.backlight);
     hal_kbdlight(g_conf.kbd_light);
     con_init();
+    update_boot_check();                /* new firmware on trial? rollback? */
     shell_init();
     netcmds_init();                     /* /bin/wireless settings */
     clock_idle();                       /* cpu_mhz_idle, or cpu_mhz */
@@ -64,6 +65,7 @@ int calcide_main(void)
         con_puts("First boot: created " CONF_PATH "\nRun 'install' to copy the examples.\n\n");
         con_default_color();
     }
+    update_boot_ok();                   /* it got this far: the firmware works */
     if (hal_safe_mode() && !hal_batch()) con_puts("Safe mode (Esc at boot): clock and autoexec skipped\n");
     else if (g_conf.autoexec[0]) shell_exec(g_conf.autoexec);
     con_flush();

@@ -1,4 +1,5 @@
-/* config.c - /CalcIDE.conf: "key = value" lines, '#' or ';' comments.
+/* config.c - /bin/settings/settings.conf: "key = value" lines, '#' or ';'
+ * comments. (Before 0.6 it was /CalcIDE.conf; conf_load moves it.)
  *
  * The file is read at boot and rewritten whenever a setting changes from
  * the shell (color, width, font, cursor, mute, alias, set ...). Unknown keys
@@ -200,9 +201,10 @@ static char *trim(char *s)
 
 int conf_load(void)
 {
-    int len;
+    int len, moved = 0;
     char *txt = vfs_load(CONF_PATH, &len, 0);
     char *line, *next;
+    if (!txt && (txt = vfs_load(CONF_OLD, &len, 0)) != 0) moved = 1;   /* 0.5 and older */
     if (!txt) return 0;
     for (line = txt; line && *line; line = next) {
         char *eq, *k, *v;
@@ -220,7 +222,25 @@ int conf_load(void)
     }
     free(txt);
     g_conf.font = g_conf.width == 64 ? 1 : 0;
+    if (moved && conf_save()) vfs_remove(CONF_OLD);
     return 1;
+}
+
+int conf_get(const char *key, char *out, int cap)
+{
+    int i;
+    if (!strcasecmp(key, "prompt")) { snprintf(out, (size_t)cap, "%s", g_conf.prompt); return 1; }
+    if (!strcasecmp(key, "autoexec")) { snprintf(out, (size_t)cap, "%s", g_conf.autoexec); return 1; }
+    if (!strcasecmp(key, "home")) { snprintf(out, (size_t)cap, "%s", g_conf.home); return 1; }
+    if (!strcasecmp(key, "splash_image")) { snprintf(out, (size_t)cap, "%s", g_conf.splash_image); return 1; }
+    if (!strcasecmp(key, "break_key")) { snprintf(out, (size_t)cap, "%s", conf_break_name(g_conf.break_key)); return 1; }
+    for (i = 0; ikeys[i].key; i++) {
+        if (strcasecmp(key, ikeys[i].key)) continue;
+        if (ikeys[i].color) snprintf(out, (size_t)cap, "%s", conf_color_name(*ikeys[i].ip));
+        else snprintf(out, (size_t)cap, "%d", *ikeys[i].ip);
+        return 1;
+    }
+    return 0;
 }
 
 static void emit(char **p, char *end, const char *fmt, ...)
@@ -238,12 +258,13 @@ int conf_save(void)
     char *buf, *p, *end;
     int i, ok;
     if (!vfs_mounted()) return 0;
+    vfs_mkdirs(CONF_DIR);
     buf = (char *)malloc(6144);
     if (!buf) return 0;
     p = buf;
     end = buf + 6144;
-    emit(&p, end, "# CalcIDE.conf - CalcIDE system settings\n");
-    emit(&p, end, "# Written by CalcIDE; edit freely. Colours: 0-15 or names\n");
+    emit(&p, end, "# CalcIDE settings - change them with the 'settings' app, or 'set KEY VALUE'\n");
+    emit(&p, end, "# Written by CalcIDE; you may also edit it. Colours: 0-15 or names\n");
     emit(&p, end, "# (black red green brown blue magenta cyan lightgray darkgray\n");
     emit(&p, end, "#  lightred lightgreen yellow lightblue lightmagenta lightcyan white)\n\n");
     for (i = 0; ikeys[i].key; i++) {

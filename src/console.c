@@ -220,8 +220,52 @@ static int break_req;
 
 void con_request_break(void) { break_req = 1; }
 
+/* shell redirection: output to a file (> and |), input from a file (< and |) */
+static vfile *out_redir, *in_redir;
+static char out_buf[512];
+static int out_n, in_eof;
+
+static void out_flush(void)
+{
+    if (out_redir && out_n) vfs_write(out_redir, out_buf, out_n);
+    out_n = 0;
+}
+
+static void out_put(const char *s, int n)
+{
+    while (n-- > 0) {
+        if (out_n == (int)sizeof out_buf) out_flush();
+        out_buf[out_n++] = *s++;
+    }
+}
+
+vfile *con_redirect_out(vfile *f) { vfile *old = out_redir; out_flush(); out_redir = f; return old; }
+int  con_out_redirected(void) { return out_redir != 0; }
+vfile *con_redirect_in(vfile *f) { vfile *old = in_redir; in_redir = f; in_eof = 0; return old; }
+int  con_in_redirected(void) { return in_redir != 0; }
+vfile *con_in_file(void) { return in_redir; }
+
+/* one byte of redirected input, -1 at the end */
+static int in_byte(void)
+{
+    unsigned char c;
+    if (in_eof || vfs_read(in_redir, &c, 1) != 1) { in_eof = 1; return -1; }
+    return c;
+}
+
+int con_read_line(char *buf, int max)
+{
+    int n = 0, c;
+    if (!in_redir) return -1;
+    while ((c = in_byte()) >= 0 && c != '\n') if (c != '\r' && n < max - 1) buf[n++] = (char)c;
+    buf[n] = 0;
+    if (c < 0 && n == 0) return -1;
+    return n;
+}
+
 void con_putc(int c)
 {
+    if (out_redir) { char ch = (char)c; out_put(&ch, 1); return; }
     /* the tee (web IDE console) sees what the serial side sees: not the
      * line editor's redraws */
     if (con_tee && mirror) { char ch = (char)c; con_tee(&ch, 1); }
@@ -270,6 +314,7 @@ static void put_char(int c)
 void con_write(const char *s, int n)
 {
     int i;
+    if (out_redir) { if (n > 0) out_put(s, n); return; }
     if (con_tee && mirror && n > 0) con_tee(s, n);
     if (mirror) {
         /* the serial side wants CR LF */
@@ -389,7 +434,12 @@ static void key_click(void)
 
 int con_inkey(void)
 {
-    int k = kq_pop();
+    int k;
+    if (in_redir) {                     /* keys from a file; Esc at its end */
+        do k = in_byte(); while (k == '\r');
+        return k < 0 ? KEY_ESC : k;
+    }
+    k = kq_pop();
     if (k >= 0) return k;
     if (con_idle_hook) { con_idle_hook(); if ((k = kq_pop()) >= 0) return k; }
     k = hal_key();
@@ -400,6 +450,7 @@ int con_inkey(void)
 int con_kbhit(void)
 {
     int k;
+    if (in_redir) return 1;
     if (kq_head != kq_tail) return 1;
     if (con_idle_hook) { con_idle_hook(); if (kq_head != kq_tail) return 1; }
     k = hal_key();

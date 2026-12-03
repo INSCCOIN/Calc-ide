@@ -123,6 +123,13 @@ def scenes(base):
          "notes add Ideas for 0.6: debugger, sprites\nnotes add Back up /pkg before upgrading\ncls\nnotes\n" + DOWN, {}),
         ("mines", repo + "pkg install mines\ncls\nmines\n" + " " + "\x1b[C" * 3 + "f" + "\x1b[B" * 2, {"CALCIDE_EOF_WAIT": "300"}),
         ("convert", repo + "pkg install convert\ncls\nconvert 5 km mi\nconvert 72 f c\nconvert 3 cup ml\nconvert 100 c\nconvert list\n", {}),
+        ("settings", "settings\n", {}),
+        ("settings-page", "settings\n" + DOWN * 2 + "\r", {}),
+        ("scripts", "cd /calcide/examples\ncls\nls | grep -c .c\nls | sort -r | head -3\nwc -l primes.c fib.c\ncat /bin/count.sh\ncount 4\n", {}),
+        ("worldclock", repo + "pkg install worldclock\ncls\nworldclock\n", {"CALCIDE_EOF_WAIT": "1500"}),
+        ("mqtt", repo + "pkg install mqtt\nmqtt set host 127.0.0.1\nmqtt set port %d\ncls\nmqtt\n"
+         "mqtt pub home/temp 21.5 -r\nmqtt pub home/door open -r\nmqtt sub home/#\n" % MQTT_PORT, {"CALCIDE_EOF_WAIT": "1500"}),
+        ("maze", repo + "pkg install maze\ncls\nmaze\n" + "\x1b[C" * 3 + "\x1b[B" * 2 + "\x1b[C" * 2, {"CALCIDE_EOF_WAIT": "400"}),
         ("update", "cls\nnet set update_url %s/dist\nupdate check\nhelp update\n" % base, {}),
         ("net", "cls\nnet\n", {}),
         ("wifi", "cls\nwifi\nhelp wifi\n", {}),
@@ -130,8 +137,24 @@ def scenes(base):
     ]
 
 
+COUNT_SH = """# count.sh: count to $1, skipping 3
+n=0
+while $n < $1
+  let n = $n + 1
+  if $n == 3
+    continue
+  end
+  echo step $n of $1
+end
+"""
+
+MQTT_PORT = 0
+
+
 def prepare(sd):
     calcide(sd, "install\n")
+    os.makedirs(os.path.join(sd, "bin"), exist_ok=True)
+    open(os.path.join(sd, "bin", "count.sh"), "w").write(COUNT_SH)
     songs = os.path.join(sd, "calcide", "songs")
     os.makedirs(songs, exist_ok=True)
     for f in os.listdir(os.path.join(ROOT, "songs")):
@@ -178,6 +201,15 @@ def main():
     want = set(sys.argv[1:])
     os.makedirs(DOCS, exist_ok=True)
     base = web_server()
+    global MQTT_PORT
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from mqtt_broker import Broker
+    import socket
+    k = socket.socket()
+    k.bind(("127.0.0.1", 0))
+    MQTT_PORT = k.getsockname()[1]
+    k.close()
+    Broker(MQTT_PORT)
     work = tempfile.mkdtemp(prefix="calcide-shots-")
     try:
         master = os.path.join(work, "master")

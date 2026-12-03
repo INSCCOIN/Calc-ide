@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 0.51
-notes pkg installed shows sizes, pkg remove asks first, 7 new packages (blocks calc convert hexview mines notes timer), web IDE input fix
-file rp2350w calcide-0.51-rp2350w.bin 970000 9d6d3eaab9e9ef254ab849470a53720ae981f911598bcf52c38d4c9b8a8d0c6f
-file rp2350 calcide-0.51-rp2350.bin 563024 eff0dc9e01fc59df80df302fbc816b1fb03eef87f9df3b6603f23e714ec6ebdf
-file rp2040 calcide-0.51-rp2040.bin 575516 6197da1c80b4e69dc63c6b600a1776b0cba6510b55ad44b27538be59ccffbf1a
-file rp2350w-sdboot calcide-0.51-rp2350w-sdboot.bin 968888 3bcc65c82cdd1d646f9abb4ac64a869f28f82dc6459e5784c71a566655c439fd
-file rp2350-sdboot calcide-0.51-rp2350-sdboot.bin 561904 824688c90ab2348a7a8dba517e8bb875636543347948d4f20d52392686668f1b
-file rp2040-sdboot calcide-0.51-rp2040-sdboot.bin 574388 8ef3ff06c12ed1c43861bc781a18f04f7bc4642ec1a7139d0543dcd3599698dc
+version 0.6
+notes settings app (/bin/settings), shell pipes and scripts, update rollback, packages worldclock mqtt maze
+file rp2350w calcide-0.6-rp2350w.bin 994848 950b886ace809f8201cd6b4123d770ff24510421eb3105d93a96a3116f979c56
+file rp2350 calcide-0.6-rp2350.bin 587928 befdac8081acd018efd51463f72fc88db22773160aceda41e986298c62abf198
+file rp2040 calcide-0.6-rp2040.bin 601364 b4988adc35475619a3694e88cb8ee826ecfbf3d1369bfe73decc8e20cdd5ab64
+file rp2350w-sdboot calcide-0.6-rp2350w-sdboot.bin 993616 345f3d1de6cf6c983bb337dcd3a98bc47a53c926259f6dd7edcbf08a81211741
+file rp2350-sdboot calcide-0.6-rp2350-sdboot.bin 586680 26e549a31a9865552e2212753244a6be609365d8da954c7f54cb64826a0547cf
+file rp2040-sdboot calcide-0.6-rp2040-sdboot.bin 600076 c9b1eb5d1bce40cbb396a0988c394fd157194fe7faff4e50a2e7659bcdfee60f

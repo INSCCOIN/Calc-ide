@@ -64,4 +64,13 @@ void con_request_break(void);
 
 extern const uint16_t con_palette[16];
 
+/* redirection for the shell's > < and | (files opened by the shell) */
+#include "vfs.h"
+vfile *con_redirect_out(vfile *f);      /* NULL = the screen; returns the old one */
+int  con_out_redirected(void);
+vfile *con_redirect_in(vfile *f);       /* NULL = the keyboard; returns the old one */
+int  con_in_redirected(void);
+vfile *con_in_file(void);
+int  con_read_line(char *buf, int max); /* -1 at the end of the input */
+
 #endif

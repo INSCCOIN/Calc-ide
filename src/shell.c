@@ -6,6 +6,8 @@
  * current directory or in /bin is run as a program.
  */
 #include "shell.h"
+#include "script.h"
+#include "settings.h"
 #include "console.h"
 #include "config.h"
 #include "vfs.h"
@@ -30,7 +32,7 @@
 #define MAXARGS 16
 
 static LeHistory hist;
-static int last_rc;
+int shell_last_rc;
 
 typedef struct {
     const char *name;
@@ -84,6 +86,7 @@ static int is_yes(void)
 static int page_rows;
 static int more_check(void)
 {
+    if (con_out_redirected()) return 1;     /* > or | : no pauses */
     if (++page_rows < CON_ROWS - 1) return 1;
     page_rows = 0;
     con_set_fg(14);
@@ -1022,6 +1025,8 @@ static int ls_one(const char *dir, int lng)
                 bytes += e.size;
             }
             con_default_color();
+        } else if (con_out_redirected()) {
+            con_printf("%s%s\n", e.name, e.isdir ? "/" : "");     /* one a line, for pipes */
         } else {
             int l = (int)strlen(e.name) + (e.isdir ? 1 : 0);
             int slots = (l + 2 + w - 1) / w;
@@ -1046,7 +1051,7 @@ static int ls_one(const char *dir, int lng)
 static int c_ls(int argc, char **argv)
 {
     char p[VFS_PATH];
-    int lng = !strcmp(argv[0], "dir"), i, any = 0;
+    int lng = !strcmp(argv[0], "dir"), i, any = 0, rc = 0;
     if (!need_sd("ls")) return 1;
     for (i = 1; i < argc; i++) if (!strcmp(argv[i], "-l")) lng = 1;
     for (i = 1; i < argc; i++) {
@@ -1056,13 +1061,13 @@ static int c_ls(int argc, char **argv)
         {
             int isdir = 0;
             uint32_t sz = 0;
-            if (!vfs_stat(p, &isdir, &sz)) { err("ls", "not found", p); continue; }
+            if (!vfs_stat(p, &isdir, &sz)) { err("ls", "not found", p); rc = 1; continue; }
             if (!isdir) { con_printf("%s  %u bytes\n", p, (unsigned)sz); continue; }
         }
-        if (ls_one(p, lng) < 0) err("ls", vfs_error(), p);
+        if (ls_one(p, lng) < 0) { err("ls", vfs_error(), p); rc = 1; }
     }
-    if (!any && ls_one(vfs_cwd, lng) < 0) err("ls", vfs_error(), vfs_cwd);
-    return 0;
+    if (!any && ls_one(vfs_cwd, lng) < 0) { err("ls", vfs_error(), vfs_cwd); rc = 1; }
+    return rc;
 }
 
 static int c_mkdir(int argc, char **argv)
@@ -1206,13 +1211,17 @@ static int c_mv(int argc, char **argv)
 static int c_cat(int argc, char **argv)
 {
     char p[VFS_PATH];
-    int i, rc = 0, pager = !strcmp(argv[0], "more");
-    for (i = 1; i < argc; i++) {
+    int i, rc = 0, pager = !strcmp(argv[0], "more"), from_pipe = argc < 2 && con_in_redirected();
+    for (i = from_pipe ? 0 : 1; i < argc; i++) {
         vfile *f;
         char buf[256];
         int n, col = 0;
-        if (!resolve("cat", argv[i], p)) return 1;
-        f = vfs_open(p, "r");
+        if (from_pipe) {                /* ls | more: the input, then stop */
+            f = con_redirect_in(0);     /* the pager's keys come from the keyboard */
+        } else {
+            if (!resolve("cat", argv[i], p)) return 1;
+            f = vfs_open(p, "r");
+        }
         if (!f) { err(argv[0], vfs_error(), p); rc = 1; continue; }
         page_rows = 0;
         col = 0;
@@ -1230,10 +1239,11 @@ static int c_cat(int argc, char **argv)
             }
             if (stop || con_poll_break()) break;
         }
-        vfs_close(f);
+        if (from_pipe) { con_redirect_in(f); i = argc; }
+        else vfs_close(f);
         if (col != 0) con_putc('\n');   /* the file did not end with a newline */
     }
-    if (argc < 2) { con_printf("usage: %s FILE...\n", argv[0]); return 1; }
+    if (argc < 2 && !from_pipe) { con_printf("usage: %s FILE...   (or CMD | %s)\n", argv[0], argv[0]); return 1; }
     return rc;
 }
 
@@ -1719,7 +1729,8 @@ static const Cmd cmds[] = {
     {"selftest", c_selftest, "selftest [quick] [flash]", "check memory, SD, flash, compiler, sensors, screen, keys, sound"},
     {"alias", c_alias, "alias [NAME=CMD]", "list or define aliases (saved)"},
     {"unalias", c_unalias, "unalias NAME", "remove an alias"},
-    {"set", c_set, "set [KEY VALUE] | set save|reload|defaults", "CalcIDE.conf settings"},
+    {"settings", c_settings, "settings [PAGE]", "the settings app: display, editor, sound, Wi-Fi, clock..."},
+    {"set", c_set, "set [KEY VALUE] | set save|reload|defaults", "settings from the command line (or: settings)"},
     {"echo", c_echo, "echo TEXT", "print text"},
     {"sleep", c_sleep, "sleep [S]", "wait S seconds"},
     {"ls", c_ls, "ls [-l] [PATH]", "list a directory"},
@@ -1738,7 +1749,13 @@ static const Cmd cmds[] = {
     {"ren", c_mv, "ren FROM TO", "same as mv"},
     {"cat", c_cat, "cat FILE", "print a file"},
     {"type", c_cat, "type FILE", "same as cat"},
-    {"more", c_cat, "more FILE", "print a file a screen at a time"},
+    {"more", c_cat, "more FILE", "print a file a screen at a time (or CMD | more)"},
+    {"grep", c_grep, "grep [-i] [-v] [-c] [-n] [-q] TEXT [FILE]", "lines that contain TEXT (CMD | grep TEXT)"},
+    {"head", c_head, "head [-N] [FILE]", "the first N lines (10)"},
+    {"tail", c_tail, "tail [-N] [FILE]", "the last N lines (10)"},
+    {"wc", c_wc, "wc [-l|-w|-c] [FILE]", "count lines, words and bytes"},
+    {"sort", c_sort, "sort [-r] [-n] [-f] [-u] [FILE]", "sort lines (reverse, numbers, any case, unique)"},
+    {"sh", c_sh, "sh SCRIPT [ARGS]", "run a script (or type its name: NAME.sh here or in /bin)"},
     {"touch", c_touch, "touch FILE", "create an empty file"},
     {"hex", c_hex, "hex FILE", "hex dump of a file"},
     {"edit", c_edit, "edit [FILE...]", "open the editor (several files open as tabs)"},
@@ -1842,16 +1859,22 @@ static int dispatch(char *line, int depth)
             if (vfs_stat(p, &isdir, 0) && !isdir) return run_program(p, argc, argv);
         }
     }
+    {   /* a script: NAME.sh here or in /bin */
+        char sp[VFS_PATH];
+        if (script_find(argv[0], sp)) return script_run(sp, argc, argv);
+    }
     color_msg(9, "unknown command: %s (try 'help')\n", argv[0]);
     return 1;
 }
+
+int shell_dispatch(char *line) { return dispatch(line, 0); }
 
 int shell_exec(const char *line)
 {
     char buf[256];
     snprintf(buf, sizeof buf, "%s", line);
-    last_rc = dispatch(buf, 0);
-    return last_rc;
+    shell_last_rc = script_exec_line(buf);
+    return shell_last_rc;
 }
 
 /* ------------------------------------------------------------------ */

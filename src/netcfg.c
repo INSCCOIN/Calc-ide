@@ -76,6 +76,18 @@ int netcfg_set(const char *key, const char *val)
     return 0;
 }
 
+int netcfg_get(const char *key, char *out, int cap)
+{
+    int i;
+    for (i = 0; i < NKEYS; i++) {
+        if (strcmp(key, keys[i].key)) continue;
+        if (keys[i].i) snprintf(out, (size_t)cap, "%d", *keys[i].i);
+        else snprintf(out, (size_t)cap, "%s", keys[i].s);
+        return 1;
+    }
+    return 0;
+}
+
 void netcfg_apply(void)
 {
     int m = 0;
