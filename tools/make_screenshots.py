@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Take the screenshots in docs/ from the PC build (build-host/calcide).
+
+Each scene is a scripted run: the keys are fed through stdin, and when they
+run out CalcIDE exits and writes its screen (CALCIDE_GRID), which
+tools/screenshot.py renders with the firmware's fonts and palette. pkg and
+update are served from this repository (pkg/, dist/) by a local web server;
+the web IDE is captured with Playwright (tools/web_shots.js, Node).
+
+usage: python3 tools/make_screenshots.py [SCENE...]"""
+import http.server
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+IDE = os.path.join(ROOT, "build-host", "calcide")
+DOCS = os.path.join(ROOT, "docs")
+
+ESC = "\x1b"
+F1, F5, F9 = ESC + "OP", ESC + "[15~", ESC + "[20~"
+DOWN, UP, PGDN = ESC + "[B", ESC + "[A", ESC + "[6~"
+
+
+def ctrl(c):
+    return chr(ord(c) & 31)
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def web_server():
+    """serves the repository root (pkg/, dist/) on 127.0.0.1"""
+    h = lambda *a, **k: Quiet(*a, directory=ROOT, **k)  # noqa: E731
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return "http://127.0.0.1:%d" % s.server_address[1]
+
+
+def calcide(sd, keys, env=None, timeout=60):
+    """runs a script; a "CALCIDE_STOP_AFTER" of S seconds stops a server
+    command (httpd) with SIGTERM, which still writes the screen"""
+    e = dict(os.environ, CALCIDE_ROOT=sd, CALCIDE_BATCH="1", CALCIDE_PF=os.path.join(sd, "pagefile.bin"))
+    e.update(env or {})
+    stop = float(e.pop("CALCIDE_STOP_AFTER", 0))
+    if stop:
+        p = subprocess.Popen([IDE], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=e)
+        p.stdin.write(keys.encode("latin-1"))
+        p.stdin.flush()                        # stdin stays open
+        time.sleep(stop)
+        p.terminate()
+        p.wait(10)
+        return ""
+    p = subprocess.run([IDE], input=keys.encode("latin-1"), env=e, capture_output=True, timeout=timeout)
+    return p.stdout.decode("latin-1")
+
+
+def shot(sd, name, keys, env=None):
+    grid = os.path.join(sd, "grid.txt")
+    calcide(sd, keys, dict(env or {}, CALCIDE_GRID=grid))
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "screenshot.py"), grid,
+                    os.path.join(DOCS, name + ".png")], check=True)
+    print("docs/%s.png" % name)
+
+
+ERR_C = """int divide(int a, int b) { return a / b; }
+int main(void) {
+    int i;
+    for (i = 3; i >= 0; i--)
+        printf("100 / %d = %d\\n", i, divide(100, i));
+    return 0;
+}
+"""
+
+BAD_C = """int main(void) {
+    int total = 0
+    for (int i = 0; i < 10; i++) total += i;
+    printf("%d\\n", total);
+    return 0;
+}
+"""
+
+
+def scenes(base):
+    """(name, keys, env); every scene starts from the same prepared SD card"""
+    ex = "cd /calcide/examples\n"
+    repo = "net set pkg_repo %s/pkg\n" % base
+    return [
+        ("splash", "", {"CALCIDE_SPLASH": "1"}),
+        ("shell", "cls\nversion\n" + ex + "ls\nrun primes.c\nbattery\nmem\n", {}),
+        ("help", "cls\nhelp\n", {}),
+        ("calcfetch", "cls\ncalcfetch\n", {}),
+        ("editor", ex + "edit mandel.c\n" + DOWN * 12, {}),
+        ("editor64", "width 64\n" + ex + "edit life.c\n" + DOWN * 20, {}),
+        ("editor-help", ex + "edit hello.c\n" + F1, {}),
+        ("editor-error", "edit /bad.c\n" + F9, {}),
+        ("errors", "cls\nrun /err.c\n", {}),
+        ("mandel", ex + "run mandel.c\n", {}),
+        ("life", ex + "run life.c\n", {"CALCIDE_EOF_WAIT": "1500"}),
+        ("httpd", "cls\nhttpd 8080\n", {"CALCIDE_STOP_AFTER": "1.5"}),
+        ("guess", "cls\n" + ex + "run guess.c\n50\n25\n37\n43\n", {}),
+        ("sysinfo", "cls\n" + ex + "run sysinfo.c\n", {}),
+        ("files", "cd /calcide\ncls\ntree cc\ndf\nls -l examples\n", {}),
+        ("pf", "cls\npf set notes/todo finish the README\npf set notes/ideas web IDE\npf tree\npf free\n", {}),
+        ("themes", "theme turbo\ncls\ncolor list\nhelp theme\n", {}),
+        ("tracker", "tracker /calcide/songs/sunrise.song\n", {}),
+        ("date", "cls\nnet set timezone -5\nnet set dst us\ndate\ndate utc\nhelp date\n", {}),
+        ("pkg", "cls\n" + repo + "pkg update\npkg list\npkg info weather\n", {}),
+        ("pkg-install", "cls\n" + repo + "pkg install bigclock\npkg installed\n", {}),
+        ("bigclock", repo + "pkg install bigclock\ncls\nbigclock\n", {"CALCIDE_EOF_WAIT": "2500"}),
+        ("update", "cls\nnet set update_url %s/dist\nupdate check\nhelp update\n" % base, {}),
+        ("net", "cls\nnet\n", {}),
+        ("wifi", "cls\nwifi\nhelp wifi\n", {}),
+        ("selftest", "cls\nselftest quick\n", {}),
+    ]
+
+
+def prepare(sd):
+    calcide(sd, "install\n")
+    songs = os.path.join(sd, "calcide", "songs")
+    os.makedirs(songs, exist_ok=True)
+    for f in os.listdir(os.path.join(ROOT, "songs")):
+        shutil.copy(os.path.join(ROOT, "songs", f), songs)
+    open(os.path.join(sd, "err.c"), "w").write(ERR_C)
+    open(os.path.join(sd, "bad.c"), "w").write(BAD_C)
+
+
+WEB_C = """// edited in the browser, running on the PicoCalc
+int main(void) {
+    char name[32];
+    int i;
+    printf("What is your name? ");
+    gets(name);
+    for (i = 1; i <= 3; i++)
+        printf("%d: hello, %s!\\n", i, name);
+    return 0;
+}
+"""
+
+
+def web_ide(sd):
+    """the web IDE in a browser, with a program that has run"""
+    open(os.path.join(sd, "web.c"), "w").write(WEB_C)
+    port = 18000 + os.getpid() % 1000
+    e = dict(os.environ, CALCIDE_ROOT=sd, CALCIDE_BATCH="1", CALCIDE_PF=os.path.join(sd, "pagefile.bin"))
+    p = subprocess.Popen([IDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=e)
+    p.stdin.write(b"httpd %d\n" % port)
+    p.stdin.flush()
+    out, pin, end = b"", None, time.time() + 10
+    while time.time() < end and b"PIN" not in out:
+        out += os.read(p.stdout.fileno(), 4096)
+    for line in out.decode().splitlines():
+        if "PIN" in line:
+            pin = line.split()[-1]
+    time.sleep(0.3)
+    try:
+        subprocess.run(["node", os.path.join(ROOT, "tools", "web_shots.js"), str(port), pin or "-", DOCS], check=True)
+    finally:
+        p.kill()
+
+
+def main():
+    want = set(sys.argv[1:])
+    os.makedirs(DOCS, exist_ok=True)
+    base = web_server()
+    work = tempfile.mkdtemp(prefix="calcide-shots-")
+    try:
+        master = os.path.join(work, "master")
+        os.makedirs(master)
+        prepare(master)
+        for name, keys, env in scenes(base):
+            if want and name not in want:
+                continue
+            sd = os.path.join(work, name)
+            shutil.copytree(master, sd)
+            shot(sd, name, keys, env)
+        if not want or "web" in want:
+            sd = os.path.join(work, "web")
+            shutil.copytree(master, sd)
+            web_ide(sd)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

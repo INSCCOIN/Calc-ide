@@ -19,9 +19,12 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 
 ---
 
-![The shell](docs/shell.png) ![The editor](docs/editor.png)
+| | | |
+|:-:|:-:|:-:|
+| ![The shell](docs/shell.png)<br>The shell | ![The editor](docs/editor.png)<br>The editor | ![64 columns](docs/editor64.png)<br>64 columns |
+| ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Web IDE](docs/web-ide.png)<br>The web IDE (0.5) | ![Packages](docs/pkg.png)<br>`pkg` (0.5) |
 
-![64 columns](docs/editor64.png) ![A program](docs/mandel.png)
+More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
 
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
@@ -117,7 +120,9 @@ play T128 IPLS L8 [E5 G5 A5 G5]x2 | ITRI V9 A2/2 F2/2 | [K HH SN HH]x2
 - **Several files open in the editor** as tabs (F6/F7 to switch, Ctrl+W to close; `max_files` sets the limit), and **auto-closing** brackets and quotes.
 - **New settings:** `cpu_mhz_idle` and `cpu_mhz_run` (a slow clock at the prompt, a fast one while compiling and running), a boot screen (`splash`, `splash_ms`, `splash_image` for your own `.bmp`), `break_key`, `show_stats`, `auto_close` and `max_files`.
 
-![Boot screen](docs/splash.png)
+| | | |
+|:-:|:-:|:-:|
+| ![Boot screen](docs/splash.png)<br>Boot screen | ![date](docs/date.png)<br>`date` | ![bigclock](docs/bigclock.png)<br>`pkg install bigclock` |
 
 ## Contents
 
@@ -410,5 +415,5 @@ wireless/      the web file manager / IDE page and the HTTPS root certificates
 tests/         test programs, error cases, shell scripts, the FatFs image test
 tools/         embed.py, make_fonts.py, cbcdis.py (disassembler), screenshot.py,
                make_pkg_index.py (pkg/index.txt), make_dist.sh (dist/ and latest.txt)
-docs/          screenshots
+docs/          screenshots (SCREENSHOTS.md; tools/make_screenshots.py makes them)
 ```

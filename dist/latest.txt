@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
 version 0.5
 notes Network clock (date), package manager (pkg), web IDE, firmware update over Wi-Fi (update)
-file rp2350w calcide-0.5-rp2350w.bin 968776 3e8ca9ae55d2a416c702a11c06c426dacb2d0618bc38bb2641aad0695ada40a4
-file rp2350 calcide-0.5-rp2350.bin 561808 91a0de589cae7a12eec3feb18eec84f6fb549aa738f6a5d5135fa5e267d3d80c
-file rp2040 calcide-0.5-rp2040.bin 574140 10a6f72a2faee8ba55f7ddec243ccca3b084d28435a1fba416c906f52f797d9b
-file rp2350w-sdboot calcide-0.5-rp2350w-sdboot.bin 967664 2cd4b32e7716080f6cbfc43954e66a0e53c362762ed718f6f15377ec40d2dd39
-file rp2350-sdboot calcide-0.5-rp2350-sdboot.bin 560688 9daa308a0cc31f5b4c84912325feda24f43ea020366e534bfd62a5e2fc0b4948
-file rp2040-sdboot calcide-0.5-rp2040-sdboot.bin 573020 8bd6f5cbc290c632a0a2521dc0e9ac1ab05abcdd9043253ee5b6d123bc1ff8b4
+file rp2350w calcide-0.5-rp2350w.bin 968792 3e808fee16e1aac62951cf3aed41a9e9be3ff2862d33ae815c81b822bc005fec
+file rp2350 calcide-0.5-rp2350.bin 561824 15c175fc588dea3fdb82fc01195bd75f63d0d194ae7fbb27dfe2faeb422c4186
+file rp2040 calcide-0.5-rp2040.bin 574164 b9fd1179ab1d55c23ccee388c7522934f1f061c7e83ba22d90aeb71658123e3c
+file rp2350w-sdboot calcide-0.5-rp2350w-sdboot.bin 967680 8c1c6ab50d4dc68ceb65f00b80bc2e3bab596440d25440e7cd9c3bf9a0504bea
+file rp2350-sdboot calcide-0.5-rp2350-sdboot.bin 560704 c7d53e7e9bed5eb2e4716bed7273798a88f0a24131d7470bdae040241f0909f2
+file rp2040-sdboot calcide-0.5-rp2040-sdboot.bin 573036 886d471561a740dbda27b27f6cf45d4a4a217986d9fd472d67a72dc219908e1f

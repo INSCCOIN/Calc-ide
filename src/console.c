@@ -222,7 +222,9 @@ void con_request_break(void) { break_req = 1; }
 
 void con_putc(int c)
 {
-    if (con_tee) { char ch = (char)c; con_tee(&ch, 1); }
+    /* the tee (web IDE console) sees what the serial side sees: not the
+     * line editor's redraws */
+    if (con_tee && mirror) { char ch = (char)c; con_tee(&ch, 1); }
     if (mirror) {
         if (c == '\n') hal_serial_write("\r\n", 2);
         else { char ch = (char)c; hal_serial_write(&ch, 1); }
@@ -268,7 +270,7 @@ static void put_char(int c)
 void con_write(const char *s, int n)
 {
     int i;
-    if (con_tee && n > 0) con_tee(s, n);
+    if (con_tee && mirror && n > 0) con_tee(s, n);
     if (mirror) {
         /* the serial side wants CR LF */
         int start = 0;

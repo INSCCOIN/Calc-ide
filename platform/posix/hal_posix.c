@@ -9,6 +9,7 @@
 #include "hal.h"
 #include "vfs.h"
 #include <stdio.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
@@ -55,6 +56,7 @@ int hal_safe_mode(void) { return batch && !getenv("CALCIDE_SPLASH"); }
 static void grid_dump(void);
 static void fb_dump(void);
 static void at_exit_grid(void) { grid_dump(); }
+static void on_term(int sig) { (void)sig; exit(0); }   /* runs at_exit_grid */
 
 void hal_init(void)
 {
@@ -74,7 +76,7 @@ void hal_init(void)
         atexit(restore);
         fputs("\033[2J\033[?25l", stdout);
     }
-    if (getenv("CALCIDE_GRID")) atexit(at_exit_grid);
+    if (getenv("CALCIDE_GRID")) { atexit(at_exit_grid); signal(SIGTERM, on_term); }
     if (getenv("CALCIDE_FB")) atexit(fb_dump);
     pf_path = getenv("CALCIDE_PF");
     if (!pf_path) pf_path = "pagefile.bin";
@@ -184,7 +186,15 @@ int hal_key(void)
     int c, d, e;
     c = rd_byte(0);
     if (c == -2) {
-        /* scripted input finished: leave, as if the user switched off */
+        /* scripted input finished: leave, as if the user switched off.
+         * CALCIDE_EOF_WAIT=MS first lets a running program carry on for
+         * MS milliseconds (tools/make_screenshots.py) */
+        static uint32_t eof_at;
+        const char *w = getenv("CALCIDE_EOF_WAIT");
+        if (w) {
+            if (!eof_at) eof_at = hal_millis() + (uint32_t)atoi(w) + 1;
+            if ((int32_t)(hal_millis() - eof_at) < 0) { usleep(2000); return -1; }
+        }
         eof_seen = 1;
         fflush(stdout);
         exit(0);

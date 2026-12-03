@@ -1,0 +1,62 @@
+# CalcIDE screenshots
+
+Every screenshot here is taken from the PC build by
+`python3 tools/make_screenshots.py` (after `make`). It types each scene's keys
+into CalcIDE and renders the screen with the firmware's own fonts and
+palette, so it shows exactly what the PicoCalc's 320×320 screen shows. The web
+IDE pictures are taken in a real browser with Playwright.
+
+## Starting up
+
+| | |
+|:-:|:-:|
+| ![Boot screen](splash.png)<br>The boot screen | ![calcfetch](calcfetch.png)<br>`calcfetch` |
+| ![Shell](shell.png)<br>The shell: `version`, `ls`, `run`, `battery`, `mem` | ![help](help.png)<br>`help` |
+
+## The editor
+
+| | |
+|:-:|:-:|
+| ![Editor](editor.png)<br>The editor (40 columns) | ![Editor 64](editor64.png)<br>64 columns (`width 64`) |
+| ![Editor keys](editor-help.png)<br>F1: the editor's keys | ![Compile error](editor-error.png)<br>F9 with a compile error |
+
+## Programs
+
+| | |
+|:-:|:-:|
+| ![Mandelbrot](mandel.png)<br>`run mandel.c` | ![Life](life.png)<br>`run life.c` |
+| ![Guess](guess.png)<br>`run guess.c` (keyboard input) | ![sysinfo](sysinfo.png)<br>`run sysinfo.c` |
+| ![Runtime error](errors.png)<br>A runtime error, with the line and function | ![Tracker](tracker.png)<br>`tracker` (song editor) |
+
+## Files, memory and settings
+
+| | |
+|:-:|:-:|
+| ![Files](files.png)<br>`tree`, `df`, `ls -l` | ![Page file](pf.png)<br>The flash page file (`pf`) |
+| ![Themes](themes.png)<br>`theme turbo` and `color list` | ![Self test](selftest.png)<br>`selftest quick` |
+
+## Wireless (Pico 2 W)
+
+On the PC build the network is the PC's own, so these show `(PC network)`.
+
+| | |
+|:-:|:-:|
+| ![wifi](wifi.png)<br>`wifi` | ![net](net.png)<br>`net`: settings in /bin/wireless/net.cfg |
+| ![httpd](httpd.png)<br>`httpd`: the web file manager and IDE with its PIN | ![date](date.png)<br>`date`: the network clock (0.5) |
+| ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
+| ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
+
+## The web IDE (0.5)
+
+The file manager in a browser, and a program edited in the browser and run on
+the PicoCalc, with its input typed in the browser.
+
+![Web file manager](web-files.png)
+
+![Web IDE](web-ide.png)
+
+In dark mode:
+
+![Web file manager, dark](web-files-dark.png)
+
+![Web IDE, dark](web-ide-dark.png)

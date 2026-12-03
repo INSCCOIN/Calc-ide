@@ -12,7 +12,7 @@ int main(void)
     printf("Temperature : %.1f C\n", temperature());
     if (bat >= 0) printf("Battery     : %d%%%s\n", bat, battery_charging() ? " (charging)" : "");
     printf("Screen      : %d x %d\n", screen_cols(), screen_rows());
-    printf("Uptime      : %d s\n", time(0));
+    printf("Uptime      : %d s\n", millis() / 1000);
     printf("Heap free   : %d bytes\n", heap_free());
     return 0;
 }
