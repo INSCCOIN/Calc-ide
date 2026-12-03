@@ -29,3 +29,4 @@ int net_udp_recv(int h, void *buf, int n, uint32_t *ip, int *port, int timeout_m
 { (void)h; (void)buf; (void)n; (void)ip; (void)port; (void)timeout_ms; return NET_ENOTSUP; }
 int net_ping(uint32_t ip, int seq, int timeout_ms) { (void)ip; (void)seq; (void)timeout_ms; return NET_ENOTSUP; }
 uint32_t net_random(void) { static uint32_t x = 2463534242u; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return x; }
+void net_diag(void (*log)(const char *fmt, ...)) { log("this build has no Wi-Fi"); }

@@ -310,3 +310,5 @@ uint32_t net_random(void)
     if (!seeded) { srand((unsigned)time(0) ^ (unsigned)getpid()); seeded = 1; }
     return (uint32_t)rand() << 16 ^ (uint32_t)rand();
 }
+
+void net_diag(void (*log)(const char *fmt, ...)) { log("PC build: using the PC's network, no radio to test"); }

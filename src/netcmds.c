@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stdarg.h>
 
 static int brk(void) { return con_poll_break(); }
 
@@ -130,12 +131,47 @@ static int wifi_join(const char *ssid, const char *pass_in, int save)
     return 0;
 }
 
+/* wifi diag: each step on the screen and in a log file, synced at once,
+ * so the file shows how far it got even if the PicoCalc freezes */
+#define DIAG_LOG NET_DIR "/diag.log"
+static uint32_t diag_t0;
+
+static void diag_log(const char *fmt, ...)
+{
+    char line[160];
+    int n;
+    va_list ap;
+    vfile *f;
+    n = snprintf(line, sizeof line, "%6u ", (unsigned)(hal_millis() - diag_t0));
+    va_start(ap, fmt);
+    n += vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
+    va_end(ap);
+    if (n > (int)sizeof line - 2) n = (int)sizeof line - 2;
+    line[n++] = '\n';
+    line[n] = 0;
+    con_puts(line);
+    con_flush();
+    if ((f = vfs_open(DIAG_LOG, "a"))) { vfs_write(f, line, n); vfs_close(f); vfs_sync(); }
+}
+
+static int wifi_diag(void)
+{
+    diag_t0 = hal_millis();
+    netcfg_ensure_dir();
+    vfs_remove(DIAG_LOG);
+    diag_log("CalcIDE %s wifi diag", CALCIDE_VERSION);
+    net_diag(diag_log);
+    con_printf("(saved in %s)\n", DIAG_LOG);
+    return 0;
+}
+
 int c_wifi(int argc, char **argv)
 {
     const char *sub = argc > 1 ? argv[1] : "status";
     if (!need_net("wifi")) return 1;
     if (!strcmp(sub, "status")) { wifi_status(); return 0; }
     if (!strcmp(sub, "scan")) return wifi_scan();
+    if (!strcmp(sub, "diag")) return wifi_diag();
     if (!strcmp(sub, "join") || !strcmp(sub, "connect")) {
         int nosave = argc > 2 && !strcmp(argv[argc - 1], "--nosave");
         if (nosave) argc--;
@@ -164,7 +200,7 @@ int c_wifi(int argc, char **argv)
         con_printf("forgot %s\n", argv[2]);
         return 0;
     }
-    con_puts("usage: wifi [status|scan|join NAME [PASS]|auto|saved|forget NAME|off]\n");
+    con_puts("usage: wifi [status|scan|join NAME [PASS]|auto|saved|forget NAME|off|diag]\n");
     return 1;
 }
 

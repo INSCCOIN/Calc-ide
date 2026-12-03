@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include "pico/cyw43_arch.h"
 #include "pico/time.h"
+#include "hardware/clocks.h"
 #include "pico/rand.h"
 #include "lwip/tcp.h"
 #include "lwip/udp.h"
@@ -109,18 +110,26 @@ static int scan_done(void *a) { (void)a; return !cyw43_wifi_scan_active(&cyw43_s
 
 int net_wifi_scan(net_ap *out, int max, int timeout_ms)
 {
+    static net_ap results[32];
+    static ScanCtx s;           /* static: a late callback must not land on a dead stack */
     cyw43_wifi_scan_options_t opts;
-    ScanCtx s = {out, max, 0};
-    int r;
+    int r, i;
     if (!start()) return NET_ERADIO;
+    if (cyw43_wifi_scan_active(&cyw43_state)) wait_for(scan_done, 0, 3000);
     memset(&opts, 0, sizeof opts);
     LOCK();
+    s.out = results;
+    s.max = 32;
+    s.n = 0;
     r = cyw43_wifi_scan(&cyw43_state, &opts, &s, scan_cb);
     UNLOCK();
     if (r) return NET_EERR;
     r = wait_for(scan_done, 0, timeout_ms);
     if (r == NET_EBREAK) return r;
-    return s.n;
+    LOCK();
+    for (i = 0; i < s.n && i < max; i++) out[i] = results[i];
+    UNLOCK();
+    return i;
 }
 
 static int link_settled(void *a)
@@ -593,3 +602,35 @@ int net_ping(uint32_t ip, int seq, int timeout_ms)
 }
 
 uint32_t net_random(void) { return get_rand_32(); }
+
+/* ---- wifi diag ------------------------------------------------------ */
+
+void net_diag(void (*log)(const char *fmt, ...))
+{
+    static net_ap ap[32];
+    uint8_t mac[6];
+    uint32_t t0;
+    int r, i, n;
+    log("clk_sys %u MHz, radio SPI divider %d (SPI %u MHz)", (unsigned)(clock_get_hz(clk_sys) / 1000000),
+        CYW43_PIO_CLOCK_DIV_INT, (unsigned)(clock_get_hz(clk_sys) / 2000000 / CYW43_PIO_CLOCK_DIV_INT));
+    if (!started) {
+        log("starting the radio (cyw43_arch_init)...");
+        log("  if the log stops here, the chip never answered");
+        t0 = hal_millis();
+        r = cyw43_arch_init();
+        log("cyw43_arch_init returned %d after %u ms", r, (unsigned)(hal_millis() - t0));
+        if (r) { start_failed = 1; return; }
+        cyw43_arch_enable_sta_mode();
+        started = 1;
+        log("station mode on");
+    } else log("radio already started");
+    r = cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA, mac);
+    log("MAC %02x:%02x:%02x:%02x:%02x:%02x (%d)", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], r);
+    log("link status %d (3 = up)", cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA));
+    log("scanning for 10 s...");
+    t0 = hal_millis();
+    n = net_wifi_scan(ap, 32, 10000);
+    log("scan returned %d after %u ms, still active: %d", n, (unsigned)(hal_millis() - t0), cyw43_wifi_scan_active(&cyw43_state));
+    for (i = 0; i < n; i++) log("  %4d dBm ch %2d %s", ap[i].rssi, ap[i].channel, ap[i].ssid);
+    log("done");
+}

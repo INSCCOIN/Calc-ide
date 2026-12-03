@@ -65,6 +65,9 @@ int  net_udp_recv(int h, void *buf, int n, uint32_t *ip, int *port, int timeout_
 /* ICMP echo: round trip in ms, or an error */
 int  net_ping(uint32_t ip, int seq, int timeout_ms);
 
+/* step-by-step radio start and scan, for `wifi diag`; log() gets each step */
+void net_diag(void (*log)(const char *fmt, ...));
+
 uint32_t net_random(void);          /* for PINs and TLS seeding */
 
 /* the waits above call this every ~50 ms; nonzero aborts with NET_EBREAK.
