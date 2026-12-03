@@ -683,6 +683,52 @@ static void clear_gpio_irqs_count(int *count)
 
 static void clear_gpio_irqs(void) { clear_gpio_irqs_count(NULL); }
 
+/* ---- "where is it stuck" sampler (wifi diag only) ------------------ */
+
+/* SysTick fires every ~50 ms at top priority, even inside other interrupts.
+ * About every 3 s it prints the code address that was running, so a
+ * freeze shows where it is. */
+static volatile uint32_t tick_n, tick_every;
+
+void __attribute__((used)) stuck_report(uint32_t *frame, uint32_t exc_return)
+{
+    char msg[96];
+    if (++tick_n % tick_every) return;
+    snprintf(msg, sizeof(msg), "\n?? still busy: pc %08lx lr %08lx irq %lu%s\n", (unsigned long)frame[6],
+             (unsigned long)frame[5], (unsigned long)(frame[7] & 0x1ff),
+             (exc_return & 8) ? "" : " (inside an interrupt)");
+    con_puts(msg);
+    con_flush();
+}
+
+static void __attribute__((naked)) stuck_isr(void)
+{
+    __asm volatile(
+        "tst lr, #4\n"
+        "ite eq\n"
+        "mrseq r0, msp\n"
+        "mrsne r0, psp\n"
+        "mov r1, lr\n"
+        "push {r4, lr}\n"
+        "bl stuck_report\n"
+        "pop {r4, pc}\n");
+}
+
+static void stuck_watch(int on)
+{
+    static int installed;
+    volatile uint32_t *syst = (volatile uint32_t *)0xE000E010;   /* CSR, RVR, CVR */
+    volatile uint32_t *shpr3 = (volatile uint32_t *)0xE000ED20;
+    if (!on) { syst[0] = 0; return; }
+    if (!installed) { exception_set_exclusive_handler(SYSTICK_EXCEPTION, stuck_isr); installed = 1; }
+    *shpr3 &= 0x00ffffffu;                     /* SysTick priority 0 (highest) */
+    tick_every = 3000 / ((0xffffff / (clock_get_hz(clk_sys) / 1000)) + 1) + 1;
+    tick_n = 0;
+    syst[1] = 0xffffff;
+    syst[2] = 0;
+    syst[0] = 7;                               /* processor clock, interrupt, on */
+}
+
 /* ---- wifi diag ------------------------------------------------------ */
 
 void net_diag(void (*log)(const char *fmt, ...))
@@ -718,7 +764,15 @@ void net_diag(void (*log)(const char *fmt, ...))
         t0 = hal_millis();
         r = cyw43_driver_init(ctx);
         log("    %s after %u ms, GP24 now %d", r ? "ok" : "FAILED", (unsigned)(hal_millis() - t0), gpio_get(24));
-        log("3/4 lwIP...");
+        stuck_watch(1);
+        log("(if a step hangs, '?? still busy: pc ...' lines appear: photograph them)");
+        log("3a timer test (sleep 20 ms)...");
+        t0 = hal_millis();
+        sleep_ms(20);
+        log("    ok, %u ms", (unsigned)(hal_millis() - t0));
+        log("3b random numbers (get_rand_32)...");
+        log("    ok, %08lx", (unsigned long)get_rand_32());
+        log("3c lwIP setup and timers (lwip_nosys_init)...");
         r = lwip_nosys_init(ctx);
         log("    %s", r ? "ok" : "FAILED");
         log("4/4 power up the radio, load its firmware (station mode)...");
@@ -726,6 +780,7 @@ void net_diag(void (*log)(const char *fmt, ...))
         cyw43_arch_enable_sta_mode();
         started = 1;
         log("    done after %u ms", (unsigned)(hal_millis() - t0));
+        stuck_watch(0);
     } else log("radio already started");
     r = cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA, mac);
     log("MAC %02x:%02x:%02x:%02x:%02x:%02x (%d)", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], r);
