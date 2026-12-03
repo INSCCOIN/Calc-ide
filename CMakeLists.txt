@@ -134,7 +134,12 @@ endif()
 if (PICO_BOARD STREQUAL "pico2_w")
     target_sources(calcide PRIVATE platform/picocalc/net_cyw43.c)
     target_include_directories(calcide PRIVATE platform/net)
-    target_compile_definitions(calcide PRIVATE CALCIDE_WIFI=1 CYW43_LWIP=1)
+    # The radio's PIO SPI clock is clk_sys / (2 * divider). CalcIDE runs from
+    # 48 to 300 MHz and changes speed at run time (cpu_mhz_idle/run), so the
+    # divider must suit the fastest clock: 4 gives at most 37.5 MHz, inside
+    # the CYW43439's limit. The SDK default (2) gives 75 MHz at 300 MHz,
+    # and the radio never answers.
+    target_compile_definitions(calcide PRIVATE CALCIDE_WIFI=1 CYW43_LWIP=1 CYW43_PIO_CLOCK_DIV_INT=4 CYW43_PIO_CLOCK_DIV_FRAC8=0)
     target_link_libraries(calcide pico_cyw43_arch_lwip_threadsafe_background pico_lwip_nosys pico_mbedtls pico_rand)
     suppress_mbedtls_warnings()
 else()

@@ -25,7 +25,8 @@ enum {
     NET_EFULL = -7,         /* too many handles open */
     NET_ENOTSUP = -8,       /* this board has no radio */
     NET_EAUTH = -9,         /* wrong Wi-Fi password */
-    NET_ENONET = -10        /* no network with that name in range */
+    NET_ENONET = -10,       /* no network with that name in range */
+    NET_ERADIO = -11        /* the Wi-Fi chip did not start */
 };
 
 #define NET_MAX_SOCKS 8

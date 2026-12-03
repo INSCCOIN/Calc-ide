@@ -18,6 +18,7 @@ const char *net_strerror(int e)
     case NET_ENOTSUP: return "this board has no Wi-Fi (needs a Pico 2 W and the rp2350w firmware)";
     case NET_EAUTH: return "wrong Wi-Fi password";
     case NET_ENONET: return "no network with that name is in range";
+    case NET_ERADIO: return "the Wi-Fi chip did not start (try a lower cpu_mhz, then restart)";
     default: return "network error";
     }
 }

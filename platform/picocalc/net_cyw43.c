@@ -49,7 +49,7 @@ static int start(void)
 {
     if (started) return 1;
     if (start_failed) return 0;
-    if (cyw43_arch_init()) { start_failed = 1; return 0; }
+    if (cyw43_arch_init()) { start_failed = 1; return 0; }   /* -> NET_ERADIO */
     cyw43_arch_enable_sta_mode();
     started = 1;
     return 1;
@@ -112,7 +112,7 @@ int net_wifi_scan(net_ap *out, int max, int timeout_ms)
     cyw43_wifi_scan_options_t opts;
     ScanCtx s = {out, max, 0};
     int r;
-    if (!start()) return NET_ENOTSUP;
+    if (!start()) return NET_ERADIO;
     memset(&opts, 0, sizeof opts);
     LOCK();
     r = cyw43_wifi_scan(&cyw43_state, &opts, &s, scan_cb);
@@ -133,7 +133,7 @@ static int link_settled(void *a)
 int net_wifi_join(const char *ssid, const char *pass, int timeout_ms)
 {
     int st = 0, r;
-    if (!start()) return NET_ENOTSUP;
+    if (!start()) return NET_ERADIO;
     LOCK();
     netif_set_hostname(&cyw43_state.netif[CYW43_ITF_STA], hostname);
     UNLOCK();
