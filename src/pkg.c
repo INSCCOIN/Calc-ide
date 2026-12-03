@@ -216,6 +216,17 @@ static int install_one(Pkg *p, int depth)
         con_flush();
         if (net_fetch(url, path, 1, err, sizeof err)) { con_printf("pkg: %s: %s\n", p->files[i], err); return 1; }
     }
+    /* a package's scripts (NAME.sh) go to /bin, its themes to /bin/themes */
+    for (i = 0; i < p->nfiles; i++) {
+        const char *f = p->files[i], *base = strrchr(f, '/') ? strrchr(f, '/') + 1 : f;
+        size_t l = strlen(base);
+        char to[VFS_PATH];
+        if (l > 3 && !strcasecmp(base + l - 3, ".sh")) snprintf(to, sizeof to, "/bin/%s", base);
+        else if (l > 6 && !strcasecmp(base + l - 6, ".theme")) { vfs_mkdirs("/bin/themes"); snprintf(to, sizeof to, "/bin/themes/%s", base); }
+        else continue;
+        snprintf(path, sizeof path, "%.*s/%.47s", (int)(sizeof path) - 50, dir, f);
+        if (vfs_copy(path, to)) con_printf("  %s -> %s\n", base, to);
+    }
     if (p->run[0]) {
         char out[VFS_PATH], bin[VFS_PATH];
         int line;
@@ -321,6 +332,25 @@ static void list_installed(void)
     con_puts(" in all (^ newer version: pkg upgrade)\n");
 }
 
+/* the scripts and themes a package put in /bin (see install_one) */
+static void unlink_extras(const char *name)
+{
+    char dir[VFS_PATH];
+    void *d;
+    vdirent e;
+    snprintf(dir, sizeof dir, PKG_ROOT "/%s", name);
+    if (!(d = vfs_opendir(dir))) return;
+    while (vfs_readdir(d, &e) == 1) {
+        size_t l = strlen(e.name);
+        char to[VFS_PATH];
+        if (l > 3 && !strcasecmp(e.name + l - 3, ".sh")) snprintf(to, sizeof to, "/bin/%s", e.name);
+        else if (l > 6 && !strcasecmp(e.name + l - 6, ".theme")) snprintf(to, sizeof to, "/bin/themes/%s", e.name);
+        else continue;
+        vfs_remove(to);
+    }
+    vfs_closedir(d);
+}
+
 static int remove_one(const char *name, int ask)
 {
     char path[VFS_PATH];
@@ -345,6 +375,7 @@ static int remove_one(const char *name, int ask)
         con_printf("%c\n", key >= 32 && key < 127 ? key : ' ');
         if (key != 'y' && key != 'Y') { con_printf("kept %s\n", name); return 0; }
     }
+    unlink_extras(name);
     snprintf(path, sizeof path, PKG_ROOT "/%s", name);
     if (!rm_tree(path)) { con_printf("pkg: cannot remove %s: %s\n", path, vfs_error()); return 1; }
     snprintf(path, sizeof path, "/bin/%s.cbc", name);

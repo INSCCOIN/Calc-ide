@@ -73,4 +73,6 @@ int  con_in_redirected(void);
 vfile *con_in_file(void);
 int  con_read_line(char *buf, int max); /* -1 at the end of the input */
 
+int  con_screenshot(char *out, int cap);   /* Ctrl+F2: /files/screenshots/shot-N.bmp */
+
 #endif

@@ -34,7 +34,7 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 
 ## Getting started
 
-1. Flash **`dist/calcide-0.61-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.61-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
+1. Flash **`dist/calcide-0.62-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.62-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
 2. On first boot CalcIDE creates `/bin/wireless/` on the SD card, with the settings file and the trusted certificates.
 3. Look for networks, then join one:
 
@@ -89,6 +89,7 @@ The settings in `net.cfg`:
 | `boot_join` | `0` | Join a saved network at power-on. |
 | `boot_clock` | `0` | Join Wi-Fi and set the clock at power-on. |
 | `boot_update` | `0` | At power-on, say when a newer CalcIDE is out (it never installs by itself). |
+| `share_port` | `7879` | The port `share` uses (UDP to find PicoCalcs, TCP to send). |
 | `httpd_pin` | | A fixed PIN for `httpd`, 4–7 digits. Empty means a new random PIN each time. |
 
 `net` on its own shows the settings. `net reload` re-reads the files after you've edited them, and `net defaults` puts every setting back to its default.
@@ -234,7 +235,7 @@ This is CalcIDE 0.5 (rp2350w). Checking gh:INSCCOIN/Calc-ide/dist...
 CalcIDE 0.6 is available.
 Download it? (y/n) y
 [##############################] 950 KB 410 KB/s
-Downloaded and checked /bin/update/calcide-0.61-rp2350w.bin.
+Downloaded and checked /bin/update/calcide-0.62-rp2350w.bin.
 Install it now? CalcIDE restarts when it is done. (y/n) y
 writing 950 KB to spare flash...............
 Installing. Do not switch off; it restarts in about 20 s.
@@ -285,6 +286,23 @@ python3 tools/calcxfer.py --pin 731002 wifi:192.168.1.40 put game.c /code/ get /
 ```
 
 It asks for the PIN, unless you give it with `--pin` or the `CALCXFER_PIN` environment variable. Over Wi-Fi it needs nothing extra on the PC; pyserial is only needed for USB on Windows. One PC is served at a time; when it disconnects, another can connect. Press any key on the PicoCalc to stop.
+
+## share: files between PicoCalcs
+
+```
+/> share receive                    (on the PicoCalc that gets the file)
+Waiting as picocalc (192.168.1.7). On the other PicoCalc:
+  share FILE
+Esc stops.
+
+/> share game.c                     (on the one that sends it)
+looking for PicoCalcs waiting with 'share receive'...
+waiting for picocalc to accept game.c...
+[####################] 2210/2210
+sent game.c to picocalc
+```
+
+The sender finds receivers with a broadcast on the local network; if there are several, it asks which. `share FILE HOST` sends to a given name or address. The receiver always asks `Accept? (y/n)` first, and saves the file in `/files/shared` (never over an existing file). The transfer is not encrypted, so use it on networks you trust.
 
 ## Networking from C
 
@@ -358,7 +376,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.61-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.62-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".

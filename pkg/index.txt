@@ -44,9 +44,9 @@ files: mines.c
 run: mines.c
 
 name: mqtt
-version: 1.0
+version: 1.1
 desc: MQTT client: mqtt pub TOPIC MSG, mqtt sub TOPIC (Wi-Fi)
-files: mqtt.c
+files: mqtt.c settings.txt
 run: mqtt.c
 
 name: notes
@@ -67,11 +67,31 @@ desc: Snake: steer with the arrow keys, eat to grow
 files: snake.c
 run: snake.c
 
+name: theme-forest
+version: 1.0
+desc: Theme: greens on black (theme forest)
+files: forest.theme
+
+name: theme-ocean
+version: 1.0
+desc: Theme: deep blue shell, cyan editor (theme ocean)
+files: ocean.theme
+
+name: theme-sunset
+version: 1.0
+desc: Theme: warm brown and amber (theme sunset)
+files: sunset.theme
+
 name: timer
 version: 1.0
 desc: Stopwatch with laps, and a countdown timer: timer [5m]
 files: timer.c
 run: timer.c
+
+name: toolbox
+version: 1.0
+desc: Handy scripts: backup.sh and sysreport.sh, with a settings page
+files: backup.sh settings.txt sysreport.sh
 
 name: weather
 version: 1.0

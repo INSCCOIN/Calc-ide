@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""0.6 on the PC build: shell pipes, redirection and scripts, the settings
+"""0.6, 0.61 and 0.62 on the PC build: shell pipes, redirection and scripts, the settings
 move to /bin/settings, update rollback (trial starts), and the mqtt
 package against a tiny local broker."""
 import os
@@ -184,6 +184,97 @@ def test_061(work):
     check("boot_update: off", "9.9" not in out, out[-300:])
 
 
+def grid_run(sd, keys, extra=None):
+    """runs a script and returns the final screen as text"""
+    g = os.path.join(sd, "grid.txt")
+    env = dict(os.environ, CALCIDE_ROOT=sd, CALCIDE_BATCH="1", CALCIDE_GRID=g, **(extra or {}))
+    subprocess.run([IDE], input=keys.encode(), env=env, capture_output=True, timeout=60)
+    if not os.path.exists(g):
+        return ""
+    rows = []
+    for line in open(g).read().splitlines():
+        cells = [t for t in line.split() if len(t) == 4]
+        rows.append("".join(chr(int(t[2:], 16)) for t in cells if all(c in "0123456789abcdefABCDEF" for c in t)))
+    return "\n".join(rows)
+
+
+def test_062(work):
+    """0.62: screenshot key, cron, top, make, share, theme and script packages"""
+    sd = os.path.join(work, "sd-062")
+    os.makedirs(sd)
+    out = run(sd, "cls\necho shot\n\x1b[1;5Qscreenshot\n")
+    shots = os.path.join(sd, "files", "screenshots")
+    files = sorted(os.listdir(shots)) if os.path.isdir(shots) else []
+    check("screenshot: Ctrl+F2 and the command", files == ["shot-0001.bmp", "shot-0002.bmp"] and
+          "saved /files/screenshots/shot-0002.bmp" in out, (files, out[-300:]))
+    if files:
+        b = open(os.path.join(shots, files[0]), "rb").read()
+        check("screenshot: a 320x320 24-bit bmp", b[:2] == b"BM" and len(b) == 54 + 320 * 320 * 3, len(b))
+
+    out = env_run(sd, "cron add every 10s echo tick\ncron add at 7:61 x\ncron\n", {"CALCIDE_EOF_WAIT": "11500"})[1]
+    check("cron: add, refuse a bad time, list", "added 1: echo tick" in out and "usage: cron add" in out
+          and "every 10s" in out, out[-600:])
+    check("cron: runs at the prompt", "[cron] echo tick\ntick" in out.replace("\r", ""), out[-300:])
+    check("cron: saved", "every 10s echo tick" in open(os.path.join(sd, "bin", "settings", "cron.txt")).read())
+
+    g = grid_run(sd, "top\n", {"CALCIDE_EOF_WAIT": "1200"})
+    check("top: meters and tasks", "CPU" in g and "RAM" in g and "TASK" in g and "shell" in g and "cron #1" in g, g[-800:])
+    run(sd, "cron remove 1\n")
+
+    out = run(sd, "make\nmake new /game\ncd /game\nmake run\n")
+    check("make: new project, build, run", "no project.txt here" in out and "built /game/game.cbc" in out
+          and "twice 21 is 42" in out, out[-500:])
+    open(os.path.join(sd, "game", "util.c"), "w").write('#include "util.h"\n\nint twice(int x)\n{\n    return x * 2\n}\n')
+    out = run(sd, "cd /game\nmake\n")
+    check("make: errors name the file", "/game/util.c:5:" in out, out[-500:])
+    g = grid_run(sd, "edit /game/main.c\n\x1b[20~", {"CALCIDE_EOF_WAIT": "300"})
+    check("make: F9 in the editor builds the project", "make game: 2 files" in g or "util.c" in g, g[-800:])
+
+    a, b = os.path.join(work, "share-a"), os.path.join(work, "share-b")
+    os.makedirs(a)
+    os.makedirs(b)
+    open(os.path.join(a, "note.txt"), "w").write("from A\n" * 300)
+    port = free_port()
+    env = dict(os.environ, CALCIDE_ROOT=b, CALCIDE_BATCH="1")
+    rx = subprocess.Popen([IDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    rx.stdin.write(("net set share_port %d\nshare receive 1\n" % port).encode())
+    rx.stdin.flush()
+    time.sleep(1.5)
+    tx = subprocess.Popen([IDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          env=dict(os.environ, CALCIDE_ROOT=a, CALCIDE_BATCH="1"))
+    tx.stdin.write(("net set share_port %d\nshare /note.txt\n" % port).encode())
+    tx.stdin.close()
+    time.sleep(2)
+    rx.stdin.write(b"y\n")
+    rx.stdin.close()
+    txo = tx.communicate(timeout=30)[0].decode()
+    rxo = rx.communicate(timeout=30)[0].decode()
+    got = os.path.join(b, "files", "shared", "note.txt")
+    check("share: found by broadcast, accepted, sent", "sent note.txt" in txo and "saved /files/shared/note.txt" in rxo
+          and os.path.exists(got) and open(got).read() == "from A\n" * 300, (txo[-300:], rxo[-300:]))
+
+    www = os.path.join(work, "www-062")
+    shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))
+    port = free_port()
+    serve(www, port)
+    sd = os.path.join(work, "sd-062pkg")
+    os.makedirs(sd)
+    out = run(sd, "net set pkg_repo http://127.0.0.1:%d/pkg\npkg install theme-ocean toolbox mqtt\ntheme list\ntheme ocean\n"
+                  "setting toolbox dest\nsetting toolbox dest /bk\nsetting toolbox dest\ninstall\ncd /calcide/examples\n"
+                  "backup\nsysreport\n" % port, timeout=120)
+    conf = open(os.path.join(sd, "bin", "settings", "settings.conf")).read()
+    check("theme package: listed and applied", " ocean" in out and "fg = lightcyan" in conf and "bg = blue" in conf, out[-400:])
+    check("script package: scripts in /bin, setting defaults", os.path.exists(os.path.join(sd, "bin", "backup.sh"))
+          and "\n/backup\n" in out.replace("\r", "") and "\n/bk\n" in out.replace("\r", ""), out[-600:])
+    check("script package: backup.sh and sysreport.sh run", "backed up 20 files to /bk" in out
+          and os.path.exists(os.path.join(sd, "files", "report.txt")), out[-400:])
+    g = grid_run(sd, "settings\n" + "\x1b[B" * 9 + "\r")
+    check("settings: a package page", "Package: mqtt" in g and "Broker" in g and "1883" in g, g[-900:])
+    run(sd, "pkg remove toolbox -y\npkg remove theme-ocean -y\n")
+    check("pkg remove: takes its scripts and themes", not os.path.exists(os.path.join(sd, "bin", "backup.sh"))
+          and not os.path.exists(os.path.join(sd, "bin", "themes", "ocean.theme")))
+
+
 def main():
     work = tempfile.mkdtemp(prefix="calcide-v06-")
     try:
@@ -192,6 +283,7 @@ def main():
         test_rollback(work)
         test_packages(work)
         test_061(work)
+        test_062(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("%d failed" % len(fails) if fails else "all passed")

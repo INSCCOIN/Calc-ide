@@ -1,0 +1,2 @@
+version: 1.0
+desc: Theme: deep blue shell, cyan editor (theme ocean)

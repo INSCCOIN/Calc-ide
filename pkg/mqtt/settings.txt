@@ -1,0 +1,6 @@
+# label | key | type | default | help
+Broker | host | text | | the MQTT broker's name or address
+Port | port | int 1..65535 | 1883 | 1883 is the usual port
+User | user | text | | if the broker needs a login
+Password | pass | secret | | if the broker needs a login
+Client id | id | text | | empty = picocalc-NNNN

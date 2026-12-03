@@ -20,7 +20,8 @@ enum {
     KEY_CAPS = 0xC1,
     /* synthesised: shift / ctrl + arrows */
     KEY_SUP = 0xE0, KEY_SDOWN = 0xE1, KEY_SLEFT = 0xE2, KEY_SRIGHT = 0xE3,
-    KEY_CHOME = 0xE4, KEY_CEND = 0xE5
+    KEY_CHOME = 0xE4, KEY_CEND = 0xE5,
+    KEY_SHOT = 0xE6             /* Ctrl+F2: save a screenshot */
 };
 #define KEY_CTRL(c) ((c) & 0x1F)
 
@@ -41,6 +42,7 @@ uint32_t hal_millis(void);
 uint64_t hal_micros(void);
 uint32_t hal_host_time(void);           /* PC build: the PC's clock (UTC); device: 0 */
 void     hal_sleep_ms(int ms);
+extern volatile uint32_t hal_idle_ms;   /* ms spent in hal_sleep_ms: idle time, for top */
 
 int  hal_key(void);                     /* -1 if nothing is waiting */
 /* drain the keyboard: 1 if a break key was pressed; other keys go to queue() */

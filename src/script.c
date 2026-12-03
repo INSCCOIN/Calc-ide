@@ -110,6 +110,10 @@ static int run_stage(char *cmd, const char *in, const char *out, int append)
         if (!vfs_resolve(in, p) || !(fi = vfs_open(p, "r"))) { con_printf("sh: cannot read %s: %s\n", in, vfs_error()); return 1; }
     }
     if (out && out[0]) {
+        if (vfs_resolve(out, p)) {             /* > /new/folder/file makes the folder */
+            char *sl = strrchr(p, '/');
+            if (sl && sl > p) { *sl = 0; if (!vfs_stat(p, 0, 0)) vfs_mkdirs(p); *sl = '/'; }
+        }
         if (!vfs_resolve(out, p) || !(fo = vfs_open(p, append ? "a" : "w"))) {
             con_printf("sh: cannot write %s: %s\n", out, vfs_error());
             if (fi) vfs_close(fi);

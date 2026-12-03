@@ -21,6 +21,7 @@ static void defaults(void)
     g_net.join_timeout = 20;
     g_net.httpd_port = 80;
     g_net.xfer_port = 7878;
+    g_net.share_port = 7879;
     g_net.tls_verify = 1;
     g_net.ping_count = 4;
     strcpy(g_net.hostname, "picocalc");
@@ -40,6 +41,7 @@ static struct { const char *key; int *i; char *s; int cap; const char *help; } k
     {"join_timeout", &g_net.join_timeout, 0, 0, "seconds to wait when joining Wi-Fi"},
     {"httpd_port", &g_net.httpd_port, 0, 0, "web file manager port"},
     {"xfer_port", &g_net.xfer_port, 0, 0, "wireless xfer port"},
+    {"share_port", &g_net.share_port, 0, 0, "share port (UDP and TCP)"},
     {"tls_verify", &g_net.tls_verify, 0, 0, "check HTTPS certificates against certs.pem (1/0)"},
     {"ping_count", &g_net.ping_count, 0, 0, "pings sent by `ping HOST`"},
     {"hostname", 0, g_net.hostname, sizeof g_net.hostname, "name shown to the router"},

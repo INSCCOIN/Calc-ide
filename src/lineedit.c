@@ -6,6 +6,7 @@
  */
 #include "lineedit.h"
 #include "console.h"
+#include "hal.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -67,6 +68,8 @@ static void redraw(View *v, const char *buf, int len, int pos)
     con_gotoxy(x, y);
 }
 
+int (*le_wait_hook)(void);
+
 int le_readline(char *buf, int max, const char *prompt, LeHistory *h)
 {
     View v;
@@ -89,6 +92,19 @@ int le_readline(char *buf, int max, const char *prompt, LeHistory *h)
     hidx = h ? h->count : 0;
     saved[0] = 0;
     for (;;) {
+        if (le_wait_hook) {
+            while (!con_kbhit()) {
+                if (le_wait_hook()) {           /* something to do first */
+                    buf[len] = 0;
+                    redraw(&v, buf, len, len);
+                    con_putc('\n');
+                    con_mirror(mir);
+                    return -2;
+                }
+                con_flush();
+                hal_sleep_ms(10);
+            }
+        }
         k = con_getkey();
         if (k == '\r' || k == '\n') {
             buf[len] = 0;

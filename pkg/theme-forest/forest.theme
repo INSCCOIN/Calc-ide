@@ -1,0 +1,15 @@
+# forest: greens on black. Use it with: theme forest
+fg = lightgreen
+bg = black
+editor_fg = lightgray
+editor_bg = black
+keyword_color = lightgreen
+type_color = green
+string_color = yellow
+comment_color = darkgray
+number_color = lightcyan
+preproc_color = brown
+linenum_color = green
+status_fg = black
+status_bg = green
+match_color = green

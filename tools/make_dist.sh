@@ -4,8 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=0.61
-NOTES="settings: lock PIN, key repeat and click, script folders, Wi-Fi, clock and update check at power-on, fixed web IDE PIN"
+V=0.62
+NOTES="cron, top, make with project.txt, share between PicoCalcs, Ctrl+F2 screenshots, packages with scripts, settings pages and themes"
 mkdir -p dist
 build() {   # dir board sdboot
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCALCIDE_SDBOOT="$3" -DCMAKE_BUILD_TYPE=Release >/dev/null

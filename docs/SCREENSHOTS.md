@@ -46,6 +46,14 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
+## New in 0.62
+
+| | |
+|:-:|:-:|
+| ![top](top.png)<br>`top`: the task manager | ![cron](cron.png)<br>`cron`: scheduled commands |
+| ![make](make.png)<br>`make new` and `make run` | ![package settings](settings-pkg.png)<br>A package's settings page (`mqtt`) |
+| ![theme package](theme-pkg.png)<br>The `theme-ocean` package in the editor | |
+
 ## New in 0.61
 
 | | |

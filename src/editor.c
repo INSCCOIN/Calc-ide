@@ -20,6 +20,7 @@
 #include "config.h"
 #include "vfs.h"
 #include "hal.h"
+#include "make.h"
 #include "shell.h"
 #include <string.h>
 #include <stdlib.h>
@@ -591,8 +592,14 @@ static void build(int and_run)
     con_place_cursor(-1, -1);
     con_default_color();
     con_clear();
-    con_printf("Compiling %s ...\n", vfs_basename(E.path));
-    rc = shell_compile(E.path, out, &line);
+    {
+        char dir[VFS_PATH];
+        if (make_find(E.path, dir)) rc = make_build(dir, out, &line);   /* a project: all of it */
+        else {
+            con_printf("Compiling %s ...\n", vfs_basename(E.path));
+            rc = shell_compile(E.path, out, &line);
+        }
+    }
     if (rc == 0 && and_run) {
         con_printf("\n");
         shell_run_program(out, E.path);

@@ -33,6 +33,7 @@ typedef struct {
     int  boot_join;         /* join a saved network at power-on */
     int  boot_clock;        /* set the clock from the network at power-on */
     int  boot_update;       /* look for new firmware at power-on */
+    int  share_port;        /* share: UDP and TCP port */
     char httpd_pin[8];      /* a fixed web IDE PIN (empty = a new one each time) */
 } NetConf;
 

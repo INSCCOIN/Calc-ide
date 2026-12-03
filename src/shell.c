@@ -8,6 +8,10 @@
 #include "shell.h"
 #include "script.h"
 #include "settings.h"
+#include "cron.h"
+#include "top.h"
+#include "make.h"
+#include "share.h"
 #include "console.h"
 #include "config.h"
 #include "vfs.h"
@@ -188,6 +192,16 @@ static int c_font(int argc, char **argv)
     return 0;
 }
 
+static int c_screenshot(int argc, char **argv)
+{
+    char p[VFS_PATH];
+    (void)argc; (void)argv;
+    if (!need_sd("screenshot")) return 1;
+    if (!con_screenshot(p, sizeof p)) { err("screenshot", vfs_error(), 0); return 1; }
+    con_printf("saved %s\n", p);
+    return 0;
+}
+
 static int c_cls(int argc, char **argv)
 {
     con_default_color();
@@ -208,6 +222,55 @@ static const Theme themes[] = {
     {0, 0, 0, 0, 0}
 };
 
+/* a theme file, /bin/themes/NAME.theme: "key = colour" lines with the
+ * colour settings (fg, bg, editor_fg, keyword_color, ...) */
+static int theme_file(const char *name)
+{
+    char path[VFS_PATH], *t, *line, *next;
+    int n = 0;
+    if (!*name || strchr(name, '/') || strchr(name, '.')) return 0;
+    snprintf(path, sizeof path, "/bin/themes/%.60s.theme", name);
+    if (!(t = vfs_load(path, 0, 0))) return 0;
+    for (line = t; line && *line; line = next) {
+        char *eq, *k, *v, *e;
+        size_t kl;
+        next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        if (*line == '#' || !(eq = strchr(line, '='))) continue;
+        *eq = 0;
+        k = line; v = eq + 1;
+        while (*k == ' ' || *k == '\t') k++;
+        while (*v == ' ' || *v == '\t') v++;
+        for (e = k + strlen(k); e > k && (e[-1] == ' ' || e[-1] == '\t'); ) *--e = 0;
+        for (e = v + strlen(v); e > v && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\t'); ) *--e = 0;
+        kl = strlen(k);
+        /* colours only: a theme cannot change other settings */
+        if (strcmp(k, "fg") && strcmp(k, "bg") && strncmp(k, "editor_", 7) && strncmp(k, "status_", 7) &&
+            !(kl > 6 && !strcmp(k + kl - 6, "_color"))) continue;
+        if (conf_color(v) < 0) continue;
+        if (conf_set(k, v) > 0) n++;
+    }
+    free(t);
+    return n > 0;
+}
+
+static void theme_list(void)
+{
+    int i;
+    void *d;
+    vdirent e;
+    con_puts("themes:");
+    for (i = 0; themes[i].name; i++) con_printf(" %s", themes[i].name);
+    if (vfs_mounted() && (d = vfs_opendir("/bin/themes")) != 0) {
+        while (vfs_readdir(d, &e) == 1) {
+            size_t l = strlen(e.name);
+            if (l > 6 && !strcasecmp(e.name + l - 6, ".theme")) con_printf(" %.*s", (int)(l - 6), e.name);
+        }
+        vfs_closedir(d);
+    }
+    con_puts("\n");
+}
+
 static int c_color(int argc, char **argv)
 {
     int fg, bg, i;
@@ -215,9 +278,7 @@ static int c_color(int argc, char **argv)
         con_printf("color %s on %s   (editor %s on %s)\n", conf_color_name(g_conf.fg), conf_color_name(g_conf.bg),
                    conf_color_name(g_conf.ed_fg), conf_color_name(g_conf.ed_bg));
         con_puts("usage: color FG [BG] | color theme NAME | color list\n");
-        con_puts("themes:");
-        for (i = 0; themes[i].name; i++) con_printf(" %s", themes[i].name);
-        con_puts("\n");
+        theme_list();
         return 0;
     }
     if (!strcmp(argv[1], "list")) {
@@ -232,10 +293,12 @@ static int c_color(int argc, char **argv)
     }
     if (!strcmp(argv[1], "theme") || !strcmp(argv[0], "theme")) {
         const char *n = !strcmp(argv[0], "theme") ? argv[1] : (argc > 2 ? argv[2] : "");
+        if (!strcmp(n, "list")) { theme_list(); return 0; }
         for (i = 0; themes[i].name; i++) if (!strcasecmp(themes[i].name, n)) break;
-        if (!themes[i].name) { err("theme", "unknown theme", n); return 1; }
-        g_conf.fg = themes[i].fg; g_conf.bg = themes[i].bg;
-        g_conf.ed_fg = themes[i].efg; g_conf.ed_bg = themes[i].ebg;
+        if (themes[i].name) {
+            g_conf.fg = themes[i].fg; g_conf.bg = themes[i].bg;
+            g_conf.ed_fg = themes[i].efg; g_conf.ed_bg = themes[i].ebg;
+        } else if (!theme_file(n)) { err("theme", "unknown theme (theme list)", n); return 1; }
         con_default_color();
         con_clear();
         conf_save();
@@ -1730,6 +1793,12 @@ static const Cmd cmds[] = {
     {"alias", c_alias, "alias [NAME=CMD]", "list or define aliases (saved)"},
     {"unalias", c_unalias, "unalias NAME", "remove an alias"},
     {"settings", c_settings, "settings [PAGE]", "the settings app: display, editor, sound, Wi-Fi, clock..."},
+    {"screenshot", c_screenshot, "screenshot", "save the screen in /files/screenshots (or press Ctrl+F2)"},
+    {"share", c_share, "share receive | share FILE [HOST]", "send a file to another PicoCalc on the same Wi-Fi"},
+    {"make", c_make, "make [run|clean|new DIR]", "build the program listed in project.txt (several .c files)"},
+    {"top", c_top, "top", "the task manager: CPU, memory, SD, battery, tasks and cron jobs"},
+    {"cron", c_cron, "cron [list|add|remove|run]", "scheduled commands: every 30m CMD, at 07:30 CMD"},
+    {"setting", c_setting, "setting PKG KEY [VALUE]", "read or change a package's setting (for scripts)"},
     {"lock", c_lock, "lock", "lock the PicoCalc until the PIN is typed (set it in settings system)"},
     {"set", c_set, "set [KEY VALUE] | set save|reload|defaults", "settings from the command line (or: settings)"},
     {"echo", c_echo, "echo TEXT", "print text"},
@@ -2020,6 +2089,7 @@ void shell_init(void)
     hist.max = g_conf.history;
     le_complete = complete;
     history_load();
+    cron_load();
 }
 
 extern int hal_eof(void) __attribute__((weak));
@@ -2033,7 +2103,14 @@ void shell_main(void)
         con_set_fg(14);
         con_puts(prompt);
         con_default_color();
+        le_wait_hook = cron_due;
         n = le_readline(line, sizeof line, "", &hist);
+        le_wait_hook = 0;
+        if (n == -2) {                  /* a scheduled command is due */
+            cron_run_due();
+            le_keep_text = 1;           /* then back to what was typed */
+            continue;
+        }
         if (n < 0) {
             if (hal_eof && hal_eof()) return;
             continue;

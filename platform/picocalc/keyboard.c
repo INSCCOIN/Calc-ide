@@ -10,6 +10,7 @@
  */
 #include "picocalc.h"
 #include "config.h"
+#include "hal.h"
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
@@ -127,6 +128,7 @@ int kbd_poll(void)
     if (state != ST_PRESSED && state != ST_HOLD) return 0;
     if (code == KEY_CTRL_CODE || code == KEY_ALT_CODE || code == KEY_LSHIFT_CODE || code == KEY_RSHIFT_CODE) return 0;
     key = code;
+    if ((modifiers & MOD_CTRL) && code == KEY_F2) key = KEY_SHOT;
     if ((modifiers & MOD_CTRL) && code >= 'a' && code <= 'z') key = code - 'a' + 1;
     if ((modifiers & MOD_CTRL) && code >= 'A' && code <= 'Z') key = code - 'A' + 1;
     if (state == ST_HOLD) return g_conf.repeat_delay ? 0 : key;

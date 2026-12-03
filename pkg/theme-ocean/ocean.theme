@@ -1,0 +1,15 @@
+# ocean: deep blue. Use it with: theme ocean
+fg = lightcyan
+bg = blue
+editor_fg = white
+editor_bg = blue
+keyword_color = yellow
+type_color = lightgreen
+string_color = lightmagenta
+comment_color = lightblue
+number_color = lightred
+preproc_color = cyan
+linenum_color = lightblue
+status_fg = blue
+status_bg = lightcyan
+match_color = magenta

@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 0.61
-notes settings: lock PIN, key repeat and click, script folders, Wi-Fi, clock and update check at power-on, fixed web IDE PIN
-file rp2350w calcide-0.61-rp2350w.bin 998360 302182a48273d57f9b41e3dca1c6f98994f252abcc5a9968c1dddf58a6d6e12f
-file rp2350 calcide-0.61-rp2350.bin 591432 71ed87ba5520c83e722b627d3642247e6c6a28927ba27c8ef44e4eb373fae5ca
-file rp2040 calcide-0.61-rp2040.bin 604972 9dce13e1a88e9f77a38595e692a016e6020a6e922019a4bca838fd91cbd34ef7
-file rp2350w-sdboot calcide-0.61-rp2350w-sdboot.bin 997120 c53060534325156c1eba9cff07238ffb8be397455eadb09a6fc39596ae45b197
-file rp2350-sdboot calcide-0.61-rp2350-sdboot.bin 590192 5111225ba3d174682f0c018f1f8150039bf42b828b0d78fa3b4b3cd9655229c7
-file rp2040-sdboot calcide-0.61-rp2040-sdboot.bin 603692 17632d78d81bde80d9cd26e4f3d325b3020e8c688a4bf56c73e1cc2009c48560
+version 0.62
+notes cron, top, make with project.txt, share between PicoCalcs, Ctrl+F2 screenshots, packages with scripts, settings pages and themes
+file rp2350w calcide-0.62-rp2350w.bin 1018008 fa96e1aa163423a336c475e8d86a6214adb1c83bd5756c16c355d6f976a94266
+file rp2350 calcide-0.62-rp2350.bin 611088 651821c14a59ce92aa3bd81484f3178ccde839ff40e327e27bf2f825e4c38f4a
+file rp2040 calcide-0.62-rp2040.bin 625460 d0e921587881e46630e1aa1923adf14772642b29be24b3058cd7ab5dbf432704
+file rp2350w-sdboot calcide-0.62-rp2350w-sdboot.bin 1016760 253f27681ea3de978cdb14c602708449e44d5aeb5d42e6e77a1d5adc9fdd7622
+file rp2350-sdboot calcide-0.62-rp2350-sdboot.bin 609840 4405303b2304b14c2ef860e9b94931a534dcbb389c7053874cc1ffd03378ab7c
+file rp2040-sdboot calcide-0.62-rp2040-sdboot.bin 624180 53084e3767bd636e1a736e7f6185d5da5f6ae92cce8b7be8bae3516ecbda6204

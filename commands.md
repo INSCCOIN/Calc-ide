@@ -17,6 +17,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 - [Wireless (Pico 2 W)](#wireless-pico-2-w)
 - [Date and time](#date-and-time)
 - [Shell conveniences](#shell-conveniences)
+- [make: projects with several files](#make-projects-with-several-files)
 - [Pipes and scripts](#pipes-and-scripts)
 - [Settings: set](#settings-set)
 
@@ -52,6 +53,12 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `bye` | Say goodbye and power off. |
 | `settings [PAGE]` | The full-screen settings app. Pages: display, editor, colours, sound, system, screen, wireless, clock, packages. Up/Down pick, Left/Right or Enter change, Esc goes back. Changes are saved at once. |
 | `lock` | Lock the PicoCalc until the lock PIN is typed. Set the PIN in `settings system`, or with `set lock_pin PIN` (`set lock_pin off` removes it). |
+| `top` | The task manager: CPU use and its history, temperature, RAM, SD, page file and battery meters, and the tasks (shell, services, cron jobs). Up/Down choose; on a cron job `R` runs it and `K` removes it. Esc quits. |
+| `cron` | List the scheduled commands, when each runs next, and how it went last time. |
+| `cron add every N[s\|m\|h] CMD` | Run CMD every N seconds (10 at least), minutes or hours. |
+| `cron add at HH:MM CMD` | Run CMD every day at that time (needs the clock: `date sync`). |
+| `cron remove N`, `cron run N`, `cron reload` | Remove job N, run it now, re-read `/bin/settings/cron.txt` after editing it. Jobs run while the shell prompt waits for a key. |
+| `screenshot` | Save the screen as `/files/screenshots/shot-NNNN.bmp`. **Ctrl+F2** does the same anywhere. Text only: pixel graphics are not in it. |
 | `bootsel` | Reboot into the RP2350/RP2040 USB bootloader to flash a new `.uf2`. |
 
 ```
@@ -348,6 +355,8 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `net reload` / `net defaults` | Re-reads the files / puts every setting back to its default. |
 | `ping HOST [-c N]` | Pings a host; `-c 0` keeps going until a key is pressed. |
 | `wget URL [FILE] [-q] [--limit KB/s]` | Downloads over HTTP or HTTPS. URL may be `gh:USER/REPO/PATH` (or `gh:USER/REPO@BRANCH/PATH`). FILE `-` prints the download on the screen. |
+| `share receive` | Wait for a file from another PicoCalc on the same Wi-Fi. Asks before saving it in `/files/shared`. |
+| `share FILE [HOST[:PORT]]` | Send a file; without HOST it finds the PicoCalcs running `share receive`. |
 | `httpd [PORT]` | Web file manager and web IDE for the SD card; open the address it shows and type its PIN (a new one each time, or a fixed one: `net set httpd_pin 2468`). **Code** opens a `.c` file in the editor, which has Compile, Run (on the PicoCalc, output in the browser), input and Stop. Any key on the PicoCalc stops the server when no program is running. |
 | `xfer wifi` | File transfer over Wi-Fi, for `calcxfer.py wifi:ADDRESS`, with a PIN. |
 | `pkg list` | Packages in the repository (`*` installed, `^` newer version available). |
@@ -396,6 +405,25 @@ C programs: `time(0)` returns Unix time once the clock is set (seconds since pow
 /calcide/examples> ll
 ```
 
+## make: projects with several files
+
+A folder with a `project.txt` is a project:
+
+```
+# project.txt
+name: game
+files: main.c player.c map.c
+```
+
+| Command | What it does |
+|---|---|
+| `make` | Build the project in this folder into `NAME.cbc`. The files are compiled together as one program, so a function in one file can be called from another (declare it first, or put the declarations in a `.h`). |
+| `make run [ARGS]` | Build it and run it. |
+| `make clean` | Remove `NAME.cbc`. |
+| `make new FOLDER` | Start a project: `project.txt`, `main.c`, `util.c` and `util.h`. |
+
+In the editor, **F5** and **F9** build the whole project when the file (or a `.h` next to it) belongs to one, and an error opens the file it is in.
+
 ## Pipes and scripts
 
 | Syntax / command | What it does |
@@ -407,6 +435,7 @@ C programs: `time(0)` returns Unix time once the clock is set (seconds since pow
 | `head [-N] [FILE]`, `tail [-N] [FILE]` | The first or last N lines (10). |
 | `wc [-l -w -c] [FILE...]` | Count lines, words and bytes. |
 | `sort [-r -n -f -u] [FILE]` | Sort lines: reverse, numeric, ignore case, drop repeats. |
+| `setting PKG KEY [VALUE]` | Read (or change) a package's setting, from `/bin/settings/PKG.cfg` or the default in its `settings.txt`. In scripts: `dest=$(setting toolbox dest)`. |
 | `sh FILE [ARGS]` | Run a script. A script in the current folder or a `script_path` folder (`/bin` by default; `set script_path /bin:/scripts`) also runs by typing `NAME`. |
 
 Scripts are one command per line, with `#` comments, and:

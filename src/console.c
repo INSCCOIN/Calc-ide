@@ -11,6 +11,9 @@
  */
 #include "console.h"
 #include "config.h"
+#include "vfs.h"
+#include "hal.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -443,6 +446,7 @@ int con_inkey(void)
     if (k >= 0) return k;
     if (con_idle_hook) { con_idle_hook(); if ((k = kq_pop()) >= 0) return k; }
     k = hal_key();
+    if (k == KEY_SHOT) { con_screenshot(0, 0); return -1; }
     if (k >= 0) key_click();
     return k;
 }
@@ -454,17 +458,81 @@ int con_kbhit(void)
     if (kq_head != kq_tail) return 1;
     if (con_idle_hook) { con_idle_hook(); if (kq_head != kq_tail) return 1; }
     k = hal_key();
+    if (k == KEY_SHOT) { con_screenshot(0, 0); return 0; }
     if (k < 0) return 0;
     key_click();
     kq_push(k);
     return 1;
 }
 
+static void kq_push_key(int k);
+
 int con_poll_break(void)
 {
     if (con_idle_hook) con_idle_hook();
     if (break_req) { break_req = 0; return 1; }
-    return hal_poll_break(conf_is_break, kq_push);
+    return hal_poll_break(conf_is_break, kq_push_key);
+}
+
+/* keys found while looking for a break key: a screenshot is taken at once */
+static void kq_push_key(int k)
+{
+    if (k == KEY_SHOT) con_screenshot(0, 0);
+    else kq_push(k);
+}
+
+/* Ctrl+F2 or `screenshot`: the text screen as a 320x320 24-bit .bmp in
+ * /files/screenshots (shot-0001.bmp, ...). Drawn from the character grid
+ * with the screen's font, so pixel graphics drawn by programs are not in it.
+ * Returns 1 and the file name in out (if given). */
+extern const unsigned char font_8x10[256][10], font_5x10[256][10];
+
+int con_screenshot(char *out, int cap)
+{
+    static const char dir[] = "/files/screenshots";
+    char path[VFS_PATH];
+    uint8_t hdr[54], *line;
+    int n, r, y, c, x, cw = cols >= 64 ? 5 : 8, ok = 1;
+    const unsigned char (*font)[10] = cols >= 64 ? font_5x10 : font_8x10;
+    vfile *f;
+    uint32_t size = 54 + 320u * 320u * 3u;
+    if (!vfs_mounted()) return 0;
+    vfs_mkdirs(dir);
+    for (n = 1; n < 10000; n++) {
+        snprintf(path, sizeof path, "%s/shot-%04d.bmp", dir, n);
+        if (!vfs_stat(path, 0, 0)) break;
+    }
+    if (!(f = vfs_open(path, "w"))) return 0;
+    if (!(line = (uint8_t *)malloc(320 * 3))) { vfs_close(f); return 0; }
+    memset(hdr, 0, sizeof hdr);
+    hdr[0] = 'B'; hdr[1] = 'M';
+    hdr[2] = (uint8_t)size; hdr[3] = (uint8_t)(size >> 8); hdr[4] = (uint8_t)(size >> 16);
+    hdr[10] = 54; hdr[14] = 40;
+    hdr[18] = 320 & 255; hdr[19] = 320 >> 8; hdr[22] = 320 & 255; hdr[23] = 320 >> 8;
+    hdr[26] = 1; hdr[28] = 24;
+    vfs_write(f, hdr, 54);
+    for (y = 319; y >= 0 && ok; y--) {          /* a .bmp starts at the bottom */
+        r = y / 10;
+        memset(line, 0, 320 * 3);
+        for (c = 0; c < cols && r < CON_ROWS; c++) {
+            int ch = grid[r][c] & 0xFF, a = grid[r][c] >> 8;
+            unsigned bits = font[ch][y % 10];
+            for (x = 0; x < cw; x++) {
+                uint16_t p = con_palette[(bits >> x) & 1 ? (a & 15) : ((a >> 4) & 15)];
+                uint8_t *o = line + (c * cw + x) * 3;
+                o[0] = (uint8_t)((p & 31) * 255 / 31);
+                o[1] = (uint8_t)(((p >> 5) & 63) * 255 / 63);
+                o[2] = (uint8_t)((p >> 11) * 255 / 31);
+            }
+        }
+        ok = vfs_write(f, line, 320 * 3) == 320 * 3;
+    }
+    free(line);
+    vfs_close(f);
+    if (!ok) { vfs_remove(path); return 0; }
+    if (out) snprintf(out, (size_t)cap, "%s", path);
+    if (!g_conf.mute) { hal_tone(1800, 30); hal_tone(2400, 30); hal_tone_off(); }
+    return 1;
 }
 
 void hal_dump_screen(void) __attribute__((weak));

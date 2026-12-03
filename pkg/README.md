@@ -1,6 +1,6 @@
 # CalcIDE packages
 
-**Packages here:** blocks, bigclock, calc, convert, hexview, maze, mines, mqtt, notes, rpn, snake, timer, weather, worldclock. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+**Packages here:** blocks, bigclock, calc, convert, hexview, maze, mines, mqtt, notes, rpn, snake, theme-forest, theme-ocean, theme-sunset, timer, toolbox, weather, worldclock. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
 
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.
@@ -42,6 +42,27 @@ pkg/
    ```
 
 `make test` fails if `index.txt` is out of date, or if a package doesn't compile.
+
+## Scripts, settings pages and themes
+
+Besides a program, a package can bring:
+
+- **Scripts.** Every `NAME.sh` in the package is copied to `/bin`, so typing `NAME` runs it. See [`toolbox`](toolbox/).
+- **A settings page.** A `settings.txt` adds a page called *Package: NAME* to the `settings` app. One setting a line:
+
+  ```
+  # label | key | type | default | help
+  Broker   | host | text          |      | the MQTT broker's name or address
+  Port     | port | int 1..65535  | 1883 | 1883 is the usual port
+  Password | pass | secret        |      | shown as ****
+  Retain   | keep | bool          | 0    | keep the last message
+  Units    | unit | choice c,f    | c    | Celsius or Fahrenheit
+  ```
+
+  Values are saved in `/bin/settings/NAME.cfg` as `key value` lines. A C program reads that file itself (see [`mqtt`](mqtt/mqtt.c)); a script uses `setting NAME KEY`, which gives the default from `settings.txt` until the value is changed.
+- **Themes.** Every `NAME.theme` is copied to `/bin/themes`, and `theme NAME` (or the *Theme* line in `settings display`) uses it. A theme is `key = colour` lines for the colour settings only: `fg`, `bg`, `editor_fg`, `editor_bg`, `status_fg`, `status_bg` and the `*_color` keys. See [`theme-ocean`](theme-ocean/).
+
+`pkg remove` deletes the scripts and themes again (a package's settings file stays, in case it comes back).
 
 ## On the PicoCalc
 

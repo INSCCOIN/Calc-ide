@@ -1,0 +1,3 @@
+# label | key | type | default | help
+Backup folder | dest | text | /backup | where backup.sh copies files
+Report file | report | text | /files/report.txt | where sysreport.sh writes

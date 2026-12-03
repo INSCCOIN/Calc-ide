@@ -43,10 +43,12 @@ static int esc_boot;                 /* Esc held at power-on: safe mode */
 uint32_t hal_millis(void) { return to_ms_since_boot(get_absolute_time()); }
 uint64_t hal_micros(void) { return to_us_since_boot(get_absolute_time()); }
 static int trial_on;                     /* the watchdog is counting a trial boot */
+volatile uint32_t hal_idle_ms;          /* time spent waiting (top's CPU use) */
+
 void hal_sleep_ms(int ms)
 {
     if (trial_on) watchdog_update();     /* waiting is not hanging */
-    if (ms > 0) sleep_ms((uint32_t)ms);
+    if (ms > 0) { sleep_ms((uint32_t)ms); hal_idle_ms += (uint32_t)ms; }
     if (trial_on) watchdog_update();
 }
 

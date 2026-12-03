@@ -1,0 +1,15 @@
+# sunset: warm colours on black. Use it with: theme sunset
+fg = yellow
+bg = black
+editor_fg = yellow
+editor_bg = black
+keyword_color = lightred
+type_color = brown
+string_color = lightmagenta
+comment_color = darkgray
+number_color = lightred
+preproc_color = magenta
+linenum_color = brown
+status_fg = black
+status_bg = brown
+match_color = red

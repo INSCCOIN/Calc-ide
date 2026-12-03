@@ -1,4 +1,4 @@
-# CalcIDE 0.61
+# CalcIDE 0.62
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -25,6 +25,25 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Web IDE](docs/web-ide.png)<br>The web IDE (0.5) | ![Packages](docs/pkg.png)<br>`pkg` (0.5) |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
+
+## New in 0.62: cron, top, make, share, screenshots, richer packages
+
+- **`top`**: a task manager in the style of btop. It shows CPU use (with a history line), temperature, memory, SD card, page file and battery meters, and a task list: the shell, the services (SD card, page file, Wi-Fi) and the scheduled commands. Select a cron job and press `R` to run it or `K` to remove it.
+- **`cron`**: scheduled commands, kept in `/bin/settings/cron.txt`. `cron add every 30m mqtt pub home/calc alive`, `cron add at 07:30 date sync`, `cron`, `cron remove N`, `cron run N`. They run while the shell prompt waits for a key; whatever you had typed comes back afterwards.
+- **`make`**: programs made of several `.c` files. A `project.txt` in the folder lists them (`name: game`, `files: main.c player.c map.c`). `make` builds, `make run` builds and runs, `make new FOLDER` starts a project. In the editor, F5 and F9 build the whole project, and a compile error opens the right file.
+- **`share`**: send a file to another PicoCalc on the same Wi-Fi. Run `share receive` on one, and `share FILE` on the other. It finds the receiver by itself (or give `share FILE HOST`), and the receiver is asked before anything is saved. Files arrive in `/files/shared`.
+- **Screenshots:** **Ctrl+F2** anywhere (the shell, the editor, a program) saves the screen as a `.bmp` in `/files/screenshots`. The `screenshot` command does the same. They capture the text screen; pixel graphics drawn by programs are not included.
+- **Packages can bring more:**
+  - **Scripts**: a package's `.sh` files go to `/bin`, so they run by name.
+  - **A settings page**: a `settings.txt` adds a page to the `settings` app, saved in `/bin/settings/NAME.cfg`. Scripts read it with `setting NAME KEY`.
+  - **Themes**: a package's `.theme` files go to `/bin/themes`, and `theme NAME` uses them.
+  - `pkg remove` takes all of it away again.
+- **New packages:** `theme-ocean`, `theme-sunset`, `theme-forest`, and `toolbox` (`backup.sh` and `sysreport.sh`, with a settings page). `mqtt` now has a settings page too.
+- `> FILE` makes any missing folders.
+
+| | | |
+|:-:|:-:|:-:|
+| ![top](docs/top.png)<br>`top` | ![make](docs/make.png)<br>`make run` | ![package settings](docs/settings-pkg.png)<br>A package's settings page |
 
 ## New in 0.61: more settings
 
@@ -88,7 +107,7 @@ Holding Esc at power-on (safe mode) skips the Wi-Fi, clock and update steps, but
 
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
-These need the Pico 2 W firmware (`calcide-0.61-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+These need the Pico 2 W firmware (`calcide-0.62-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
 
 - **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
 - **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn` (0.51 adds seven more). [pkg/README.md](pkg/README.md) explains how to make one.
@@ -204,7 +223,7 @@ The full command reference is in **[commands.md](commands.md)**. The C dialect, 
 
 ## What's in it
 
-- **A shell** with 55 commands, pipes, redirection and scripts, plus DOS and Linux synonyms (`dir`/`ls`, `del`/`rm`, `type`/`cat`, ...), for 71 command names in all. These include the system commands you asked for (`battery`, `shutdown`, `reset`, `width`, `cls`, `color`/`theme`, `font`, `cursor`, `beep`, `mute`, `df`, `tree`, `sd`, `mount`/`unmount`, `sync`, `mem`/`free`, `uptime`, `version`, `temp`, `clock`, `exit`, `bye`, `history`, `alias`, `help`) and Linux/DOS-style file commands (`ls`/`dir`, `cd`, `mkdir`, `rm`, `cp`, `mv`, `cat`, `more`, ...). The shell also has command history, tab completion and aliases.
+- **A shell** with 62 commands, pipes, redirection and scripts, plus DOS and Linux synonyms (`dir`/`ls`, `del`/`rm`, `type`/`cat`, ...), for 78 command names in all. These include the system commands you asked for (`battery`, `shutdown`, `reset`, `width`, `cls`, `color`/`theme`, `font`, `cursor`, `beep`, `mute`, `df`, `tree`, `sd`, `mount`/`unmount`, `sync`, `mem`/`free`, `uptime`, `version`, `temp`, `clock`, `exit`, `bye`, `history`, `alias`, `help`) and Linux/DOS-style file commands (`ls`/`dir`, `cd`, `mkdir`, `rm`, `cp`, `mv`, `cat`, `more`, ...). The shell also has command history, tab completion and aliases.
 - **A full-screen editor** with line numbers, syntax colouring (keywords, types, strings, comments, numbers, preprocessor), auto-indent, auto-closing brackets and quotes, Ctrl+F search, go-to-line, line cut/copy/paste, several files open as tabs, and a status line showing the file name, cursor position and free memory in KB. **F5** compiles and runs; a compile error jumps straight to the offending line, opening the right file if the error is in a header.
 - **A C compiler** (Tiny-C dialect, closer to "most of C") that runs on the RP2350. It handles `char`, `short`, `int`, `long`, 64-bit `long long`, `unsigned`, 32-bit `float` and 64-bit `double`, structs, unions, enums, typedefs, pointers to pointers, function pointers, arrays (multi-dimensional too), designated initializers, compound literals, variadic functions, `malloc`/`free`, `setjmp`/`longjmp`, `switch`, `goto`, `static`, and a real preprocessor with `#include`, `#define` (with parameters and `#` stringizing), `#if`/`#ifdef`/`#elif`. Comments can be `//`, `/* */` or `##`. Compile errors show the line with a caret, and up to 10 are reported at once.
 - **It is self-hosting.** The compiler is written in the dialect it accepts. Compiled by itself and run on the VM, it produces a byte-identical copy of itself. The test suite checks this on every run.
@@ -219,15 +238,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.61-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.61-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.61-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.61-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.61-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.61-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.61-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-0.62-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.62-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.62-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.62-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.62-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.62-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.62-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-0.61.zip` | Everything above plus the full source and documentation |
+| `calcide-0.62.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 

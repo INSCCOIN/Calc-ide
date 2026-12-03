@@ -19,6 +19,10 @@ extern LeComplete le_complete;
 /* set to 1 before le_readline to start from the text already in buf */
 extern int le_keep_text;
 
+/* while waiting for a key: if it returns 1, le_readline ends the line
+ * (buf keeps the text typed so far) and returns -2 (cron) */
+extern int (*le_wait_hook)(void);
+
 /* Returns the length of the line, or -1 if it was cancelled (Ctrl+C/ESC on
  * an empty line). The prompt is printed first. */
 int  le_readline(char *buf, int max, const char *prompt, LeHistory *h);

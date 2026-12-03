@@ -164,7 +164,8 @@ int hal_fw_install(const char *path, char *err, int errlen)
     exit(0);
 }
 
-void hal_sleep_ms(int ms) { if (ms > 0) usleep((useconds_t)ms * 1000u); }
+volatile uint32_t hal_idle_ms;
+void hal_sleep_ms(int ms) { if (ms > 0) { usleep((useconds_t)ms * 1000u); hal_idle_ms += (uint32_t)ms; } }
 
 /* ------------------------------------------------------------------ */
 /* keyboard                                                            */
@@ -277,6 +278,7 @@ int hal_key(void)
         if (f == ';') {
             int mod = rd_byte(30), dir = rd_byte(30);
             (void)mod;
+            if (dir == 'Q' && mod == '5') return KEY_SHOT;   /* Ctrl+F2 */
             if (dir == 'A') return KEY_SUP;
             if (dir == 'B') return KEY_SDOWN;
             if (dir == 'C') return KEY_SRIGHT;

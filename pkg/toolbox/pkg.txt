@@ -1,0 +1,2 @@
+version: 1.0
+desc: Handy scripts: backup.sh and sysreport.sh, with a settings page
