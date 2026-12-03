@@ -1,0 +1,3 @@
+version: 1.0
+desc: Falling blocks puzzle: fill rows to clear them
+run: blocks.c

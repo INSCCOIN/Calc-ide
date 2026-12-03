@@ -258,11 +258,93 @@ static int rm_tree(const char *path)
     return vfs_remove(path);
 }
 
-static int remove_one(const char *name)
+/* bytes used by a file or folder, and how many files */
+static uint32_t du(const char *path, int *files)
+{
+    int isdir = 0;
+    uint32_t size = 0, total = 0;
+    if (!vfs_stat(path, &isdir, &size)) return 0;
+    if (!isdir) { (*files)++; return size; }
+    {
+        void *d = vfs_opendir(path);
+        vdirent e;
+        char child[VFS_PATH];
+        if (!d) return 0;
+        while (vfs_readdir(d, &e) == 1) {
+            if (!strcmp(e.name, ".") || !strcmp(e.name, "..")) continue;
+            snprintf(child, sizeof child, "%s/%s", path, e.name);
+            total += du(child, files);
+        }
+        vfs_closedir(d);
+    }
+    return total;
+}
+
+/* a package's files in /pkg/NAME plus its program /bin/NAME.cbc */
+static uint32_t pkg_size(const char *name, int *files)
 {
     char path[VFS_PATH];
-    int k = db_find(name);
+    uint32_t n;
+    *files = 0;
+    snprintf(path, sizeof path, PKG_ROOT "/%s", name);
+    n = du(path, files);
+    snprintf(path, sizeof path, "/bin/%s.cbc", name);
+    return n + du(path, files);
+}
+
+static void show_size(uint32_t n)
+{
+    if (n < 1024) con_printf("%5u B ", (unsigned)n);
+    else con_printf("%5u KB", (unsigned)((n + 1023) / 1024));
+}
+
+/* pkg installed: works without the network; the cached index (if any)
+ * marks packages that have a newer version */
+static void list_installed(void)
+{
+    int i, files, w = con_cols();
+    uint32_t total = 0;
+    if (!ninst) { con_puts("no packages installed (pkg list shows what there is)\n"); return; }
+    for (i = 0; i < ninst; i++) {
+        Pkg *p = find(inst_name[i]);
+        uint32_t n = pkg_size(inst_name[i], &files);
+        total += n;
+        con_printf("%c %-10s %-5s ", p && version_newer(p->version, inst_ver[i]) ? '^' : '*',
+                   inst_name[i], inst_ver[i]);
+        show_size(n);
+        con_printf(" %2d file%s", files, files == 1 ? " " : "s");
+        if (w >= 64 && p) con_printf("  %.*s", w - 43, p->desc);
+        con_puts("\n");
+    }
+    con_printf("%d package%s, ", ninst, ninst == 1 ? "" : "s");
+    show_size(total);
+    con_puts(" in all (^ newer version: pkg upgrade)\n");
+}
+
+static int remove_one(const char *name, int ask)
+{
+    char path[VFS_PATH];
+    int k = db_find(name), files, key;
+    uint32_t n;
     if (k < 0) { con_printf("pkg: %s is not installed\n", name); return 1; }
+    for (k = 0; k < ninst; k++)                  /* something else needs it? */
+        if (strcmp(inst_name[k], name)) {
+            Pkg *p = find(inst_name[k]);
+            int j;
+            for (j = 0; p && j < p->nneeds; j++)
+                if (!strcmp(p->needs[j], name)) con_printf("note: %s needs %s\n", p->name, name);
+        }
+    k = db_find(name);
+    if (ask) {
+        n = pkg_size(name, &files);
+        con_printf("Remove %s %s (%d file%s, ", name, inst_ver[k], files, files == 1 ? "" : "s");
+        show_size(n);
+        con_puts(")? [y/N] ");
+        con_flush();
+        key = con_getkey();
+        con_printf("%c\n", key >= 32 && key < 127 ? key : ' ');
+        if (key != 'y' && key != 'Y') { con_printf("kept %s\n", name); return 0; }
+    }
     snprintf(path, sizeof path, PKG_ROOT "/%s", name);
     if (!rm_tree(path)) { con_printf("pkg: cannot remove %s: %s\n", path, vfs_error()); return 1; }
     snprintf(path, sizeof path, "/bin/%s.cbc", name);
@@ -329,10 +411,19 @@ int c_pkg(int argc, char **argv)
             if (p && version_newer(p->version, inst_ver[i]))
                 con_printf("  %s %s -> %s (pkg upgrade)\n", p->name, inst_ver[i], p->version);
         }
-    } else if (!strcmp(cmd, "list") || !strcmp(cmd, "ls") || !strcmp(cmd, "search") || !strcmp(cmd, "installed")) {
+    } else if (!strcmp(cmd, "installed") || ((!strcmp(cmd, "list") || !strcmp(cmd, "ls")) && argc > 2 && !strcmp(argv[2], "-i"))) {
+        if (!(pk = malloc(sizeof(Pkg) * MAX_PKGS))) return 1;
+        npk = 0;
+        if (vfs_stat(PKG_INDEX, 0, 0)) {
+            char *txt = vfs_load(PKG_INDEX, 0, 0);
+            if (txt) { parse_index(txt); free(txt); }
+        }
+        load_db();
+        list_installed();
+    } else if (!strcmp(cmd, "list") || !strcmp(cmd, "ls") || !strcmp(cmd, "search")) {
         const char *word = !strcmp(cmd, "search") && argc > 2 ? argv[2] : 0;
         if (!open_index(0)) return 1;
-        list(word, !strcmp(cmd, "installed") || (argc > 2 && !strcmp(argv[2], "-i")));
+        list(word, 0);
     } else if (!strcmp(cmd, "info") && argc > 2) {
         if (!open_index(0)) return 1;
         info(argv[2]);
@@ -345,10 +436,16 @@ int c_pkg(int argc, char **argv)
             rc = install_named(argv[i], 0);
         }
     } else if ((!strcmp(cmd, "remove") || !strcmp(cmd, "rm") || !strcmp(cmd, "uninstall")) && argc > 2) {
+        int ask = 1;
         if (!pk && !(pk = malloc(sizeof(Pkg) * MAX_PKGS))) return 1;
         npk = 0;
+        if (vfs_stat(PKG_INDEX, 0, 0)) {
+            char *txt = vfs_load(PKG_INDEX, 0, 0);
+            if (txt) { parse_index(txt); free(txt); }
+        }
         load_db();
-        for (i = 2; i < argc; i++) rc |= remove_one(argv[i]);
+        for (i = 2; i < argc; i++) if (!strcmp(argv[i], "-y")) ask = 0;
+        for (i = 2; i < argc; i++) if (strcmp(argv[i], "-y")) rc |= remove_one(argv[i], ask);
     } else if (!strcmp(cmd, "upgrade")) {
         int n = 0;
         if (!open_index(1)) return 1;
@@ -361,8 +458,9 @@ int c_pkg(int argc, char **argv)
         }
         if (!n && !rc) con_puts("everything is up to date\n");
     } else {
-        con_puts("usage: pkg list | search WORD | info NAME | install NAME... | remove NAME...\n"
-                 "       pkg update (refresh the list) | upgrade [NAME] | installed\n");
+        con_puts("usage: pkg list | search WORD | info NAME | install NAME...\n"
+                 "       pkg remove [-y] NAME... (asks first unless -y)\n"
+                 "       pkg installed (with sizes) | update | upgrade [NAME]\n");
         con_printf("packages come from %s (net set pkg_repo ...)\n", g_net.pkg_repo);
         rc = argc > 1 && strcmp(cmd, "help");
     }

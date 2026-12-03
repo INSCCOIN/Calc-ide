@@ -34,7 +34,7 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 
 ## Getting started
 
-1. Flash **`dist/calcide-0.5-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.5-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
+1. Flash **`dist/calcide-0.51-rp2350w.uf2`**: hold BOOTSEL, plug in USB, and copy the file onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same. If you use the SD boot launcher, copy `calcide-0.51-rp2350w-sdboot.bin` instead. After this first time, `update` installs new versions over Wi-Fi.
 2. On first boot CalcIDE creates `/bin/wireless/` on the SD card, with the settings file and the trusted certificates.
 3. Look for networks, then join one:
 
@@ -212,10 +212,11 @@ installing snake 1.0
 
 | Command | What it does |
 |---|---|
-| `pkg list`, `pkg installed` | All packages, or the installed ones. `*` = installed, `^` = a newer version is available. |
+| `pkg list` | All packages. `*` = installed, `^` = a newer version is available. |
+| `pkg installed` | The installed packages with their sizes (works offline). |
 | `pkg search WORD`, `pkg info NAME` | Search names and descriptions; show one package. |
 | `pkg install NAME...` | Install (and anything it needs). Files go to `/pkg/NAME/`. The main program is compiled to `/bin/NAME.cbc`, so its name works as a command. |
-| `pkg remove NAME...` | Uninstall. |
+| `pkg remove [-y] NAME...` | Uninstall. Asks `[y/N]` first unless `-y`. |
 | `pkg update` | Download the package list again, and show which installed packages have new versions. |
 | `pkg upgrade [NAME]` | Install the new versions. |
 
@@ -351,7 +352,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.5-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.51-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".
@@ -369,7 +370,7 @@ CalcIDE's networking is tested on the PC build, against real sockets and local w
 New in 0.5:
 
 15. After `wifi join`: `date` should show the right time in UTC. Then `date zone -5 us` (or your zone): the local time should be right.
-16. `pkg list`, then `pkg install snake`, then `snake`. Afterwards, `pkg remove snake`.
+16. `pkg list`, then `pkg install snake`, then `snake`. Then `pkg installed` (sizes), and `pkg remove snake` (answer `y`).
 17. `pkg install weather`, then `weather` and `weather London`.
 18. `httpd`, then in the browser: **New file** `test.c`, **Run**. You should see "Hello from the PicoCalc!" in the browser. Then put an error in it and **Compile**: the line should be marked. After `pkg install rpn`, open `/pkg/rpn/rpn.c` in the browser, press **Run**, and type `3 4 +` into the input box.
 19. `update check`: it should say you have the newest version. Once 0.5 is on GitHub's default branch, this reads `dist/latest.txt` there.

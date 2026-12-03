@@ -1,4 +1,4 @@
-# CalcIDE 0.5
+# CalcIDE 0.51
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -26,12 +26,35 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
 
+## New in 0.51: more packages, tidier pkg
+
+- **Seven new packages**, installed with `pkg install NAME` and run by typing the name:
+
+  | Package | What it does |
+  |---|---|
+  | `blocks` | A falling-blocks puzzle: fill rows to clear them. Best score is kept. |
+  | `calc` | A scientific calculator: `calc 2^10/3`, or interactive with variables (`x = 2*pi`), `deg`/`rad`, `ans`, `0x` and `0b` numbers. |
+  | `convert` | Units: `convert 5 km mi`, `convert 72 f c`, `convert 100 c` (all temperature units), `convert list`. |
+  | `hexview` | `hexview FILE`: page through any file in hex, go to an offset, find text or bytes. |
+  | `mines` | Find the hidden mines from the numbers around them (3 sizes). |
+  | `notes` | Quick dated notes: `notes add TEXT`, `notes find WORD`, or browse them with `notes`. |
+  | `timer` | A stopwatch with laps, and a countdown: `timer 5m`, `timer 1:30`. |
+
+- **`pkg installed`** shows each package's size and file count, and works without Wi-Fi.
+- **`pkg remove`** shows what it will delete and asks `[y/N]` first (`-y` skips the question). It also warns when another installed package needs the one you remove.
+- **[Your first package](pkg/README.md#your-first-package)**: a step-by-step guide to writing and publishing a package.
+- **Fixes:** the web IDE console no longer repeats what you type into a program, and `sysinfo.c` shows the real uptime.
+
+| | | |
+|:-:|:-:|:-:|
+| ![blocks](docs/blocks.png)<br>`blocks` | ![calc](docs/calc.png)<br>`calc` | ![notes](docs/notes.png)<br>`notes` |
+
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
-These need the Pico 2 W firmware (`calcide-0.5-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+These need the Pico 2 W firmware (`calcide-0.51-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
 
 - **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
-- **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn`. [pkg/README.md](pkg/README.md) explains how to make one.
+- **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn` (0.51 adds seven more). [pkg/README.md](pkg/README.md) explains how to make one.
 - **Firmware updates over Wi-Fi:** `update` checks [`dist/latest.txt`](dist/latest.txt), downloads the right firmware for your board, verifies its SHA-256 and installs it. The stand-alone `.uf2` build flashes itself and restarts. The SD boot launcher build replaces its `.bin` on the SD card. `update check` only looks, and `update file X.bin` installs a firmware file from the SD card on any board.
 - **Network clock:** after joining Wi-Fi, the clock is set from `pool.ntp.org`. `date` shows the date and time, `date zone -5 us` sets the time zone and US daylight saving (`eu` for Europe), and `date set 2026-12-03 14:05` sets it by hand. Files now get real dates. HTTPS checks certificate dates once the clock is known. In C, `time(0)` returns real Unix time, and the new `date_now(v)` and `date_str(buf)` give the local date.
 - **Fix:** Wi-Fi no longer freezes on a real Pico 2 W. CalcIDE could start with interrupts switched off, which stopped the network stack from ever running.
@@ -159,15 +182,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.5-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.5-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.5-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.5-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.5-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.5-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.5-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-0.51-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.51-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.51-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.51-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.51-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.51-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.51-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-0.5.zip` | Everything above plus the full source and documentation |
+| `calcide-0.51.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 

@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 0.5
-notes Network clock (date), package manager (pkg), web IDE, firmware update over Wi-Fi (update)
-file rp2350w calcide-0.5-rp2350w.bin 968792 3e808fee16e1aac62951cf3aed41a9e9be3ff2862d33ae815c81b822bc005fec
-file rp2350 calcide-0.5-rp2350.bin 561824 15c175fc588dea3fdb82fc01195bd75f63d0d194ae7fbb27dfe2faeb422c4186
-file rp2040 calcide-0.5-rp2040.bin 574164 b9fd1179ab1d55c23ccee388c7522934f1f061c7e83ba22d90aeb71658123e3c
-file rp2350w-sdboot calcide-0.5-rp2350w-sdboot.bin 967680 8c1c6ab50d4dc68ceb65f00b80bc2e3bab596440d25440e7cd9c3bf9a0504bea
-file rp2350-sdboot calcide-0.5-rp2350-sdboot.bin 560704 c7d53e7e9bed5eb2e4716bed7273798a88f0a24131d7470bdae040241f0909f2
-file rp2040-sdboot calcide-0.5-rp2040-sdboot.bin 573036 886d471561a740dbda27b27f6cf45d4a4a217986d9fd472d67a72dc219908e1f
+version 0.51
+notes pkg installed shows sizes, pkg remove asks first, 7 new packages (blocks calc convert hexview mines notes timer), web IDE input fix
+file rp2350w calcide-0.51-rp2350w.bin 970000 9d6d3eaab9e9ef254ab849470a53720ae981f911598bcf52c38d4c9b8a8d0c6f
+file rp2350 calcide-0.51-rp2350.bin 563024 eff0dc9e01fc59df80df302fbc816b1fb03eef87f9df3b6603f23e714ec6ebdf
+file rp2040 calcide-0.51-rp2040.bin 575516 6197da1c80b4e69dc63c6b600a1776b0cba6510b55ad44b27538be59ccffbf1a
+file rp2350w-sdboot calcide-0.51-rp2350w-sdboot.bin 968888 3bcc65c82cdd1d646f9abb4ac64a869f28f82dc6459e5784c71a566655c439fd
+file rp2350-sdboot calcide-0.51-rp2350-sdboot.bin 561904 824688c90ab2348a7a8dba517e8bb875636543347948d4f20d52392686668f1b
+file rp2040-sdboot calcide-0.51-rp2040-sdboot.bin 574388 8ef3ff06c12ed1c43861bc781a18f04f7bc4642ec1a7139d0543dcd3599698dc

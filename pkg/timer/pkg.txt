@@ -1,0 +1,3 @@
+version: 1.0
+desc: Stopwatch with laps, and a countdown timer: timer [5m]
+run: timer.c

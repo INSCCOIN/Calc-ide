@@ -126,7 +126,7 @@ def test_pkg(work):
     check("pkg install (with needs)", "hello needs libdata" in out and "type 'hello' to run it" in out, out)
     check("pkg: runs by name", "hello pkg v1" in out, out)
     check("pkg: files in place", open(os.path.join(sd, "pkg", "libdata", "sub", "more.txt")).read() == "x\n")
-    check("pkg installed list", "* hello" in out and "* libdata" in out, out)
+    check("pkg installed list", "* hello" in out and "* libdata" in out and "2 packages," in out and (" KB" in out or " B " in out), out)
     out = run(sd, "pkg install sneaky\n")
     check("pkg: unsafe names dropped", os.path.exists(os.path.join(sd, "pkg", "sneaky", "ok.txt")) and
           not os.path.exists(os.path.join(sd, "x")), out)
@@ -134,7 +134,14 @@ def test_pkg(work):
     out = run(sd, "pkg update\npkg upgrade\nhello\n")
     check("pkg update shows upgrades", "hello 1.0 -> 1.1" in out, out)
     check("pkg upgrade", "installing hello 1.1" in out and "hello pkg v2" in out, out)
-    out = run(sd, "pkg remove hello\nhello\npkg installed\n")
+    out = run(sd, "pkg remove hello\nn\npkg installed\n")
+    check("pkg remove asks, n keeps it", "Remove hello 1.1 (" in out and "[y/N]" in out and "kept hello" in out and
+          os.path.exists(os.path.join(sd, "pkg", "hello")), out)
+    out = run(sd, "pkg remove libdata\nn\n")
+    check("pkg remove: notes what needs it", "note: hello needs libdata" in out, out)
+    out = run(sd, "pkg remove hello\ny\nhello\npkg installed\n")
+    check("pkg remove asks, y removes", "removed hello" in out and "unknown command: hello" in out, out)
+    out = run(sd, "pkg install hello\npkg remove -y hello\nhello\npkg installed\n")
     check("pkg remove", "removed hello" in out and "unknown command: hello" in out and
           not os.path.exists(os.path.join(sd, "pkg", "hello")), out)
     out = run(sd, "pkg install nosuch\n")

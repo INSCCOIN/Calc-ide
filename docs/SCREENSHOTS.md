@@ -46,6 +46,17 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
+## Packages (0.51)
+
+Installed with `pkg install NAME`.
+
+| | |
+|:-:|:-:|
+| ![pkg installed](pkg-installed.png)<br>`pkg installed` and `pkg remove` | ![blocks](blocks.png)<br>`blocks` |
+| ![calc](calc.png)<br>`calc` | ![convert](convert.png)<br>`convert` |
+| ![hexview](hexview.png)<br>`hexview hello.c`, after `/printf` | ![mines](mines.png)<br>`mines` |
+| ![notes](notes.png)<br>`notes` | ![timer](timer.png)<br>`timer 5m` |
+
 ## The web IDE (0.5)
 
 The file manager in a browser, and a program edited in the browser and run on

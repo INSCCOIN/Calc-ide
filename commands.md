@@ -347,10 +347,11 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `wget URL [FILE] [-q] [--limit KB/s]` | Downloads over HTTP or HTTPS. URL may be `gh:USER/REPO/PATH` (or `gh:USER/REPO@BRANCH/PATH`). FILE `-` prints the download on the screen. |
 | `httpd [PORT]` | Web file manager and web IDE for the SD card; open the address it shows and type its PIN. **Code** opens a `.c` file in the editor, which has Compile, Run (on the PicoCalc, output in the browser), input and Stop. Any key on the PicoCalc stops the server when no program is running. |
 | `xfer wifi` | File transfer over Wi-Fi, for `calcxfer.py wifi:ADDRESS`, with a PIN. |
-| `pkg list` / `pkg installed` | Packages in the repository (`*` installed, `^` newer version available) / only the installed ones. |
+| `pkg list` | Packages in the repository (`*` installed, `^` newer version available). |
+| `pkg installed` | The installed packages with their version, size and number of files, and the total. Works without Wi-Fi. |
 | `pkg search WORD` / `pkg info NAME` | Finds packages by name or description / shows one package's files, dependencies and status. |
 | `pkg install NAME...` | Downloads to `/pkg/NAME/` (installing anything it `needs` first). Its main program is compiled to `/bin/NAME.cbc`, so you start it by typing `NAME`. |
-| `pkg remove NAME...` | Deletes `/pkg/NAME/` and `/bin/NAME.cbc`. |
+| `pkg remove [-y] NAME...` | Deletes `/pkg/NAME/` and `/bin/NAME.cbc`. It shows the size and asks `[y/N]` first (`-y` skips the question), and warns if another installed package needs it. |
 | `pkg update` / `pkg upgrade [NAME]` | Re-reads the package list (and shows which packages have updates) / installs the newer versions. |
 | `update` | Checks for new CalcIDE firmware, asks, downloads it, checks its SHA-256 and installs it. The `.uf2` build flashes itself and restarts. The SD boot build replaces its `.bin` in the launcher's apps folder. |
 | `update check` / `update -y` | Only reports whether there is a newer version / installs without asking. |

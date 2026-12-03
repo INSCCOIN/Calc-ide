@@ -7,6 +7,42 @@ desc: A big digital clock (uses the network clock)
 files: bigclock.c
 run: bigclock.c
 
+name: blocks
+version: 1.0
+desc: Falling blocks puzzle: fill rows to clear them
+files: blocks.c
+run: blocks.c
+
+name: calc
+version: 1.0
+desc: Scientific calculator with variables: calc [EXPR]
+files: calc.c
+run: calc.c
+
+name: convert
+version: 1.0
+desc: Unit converter: convert 5 km mi, convert 72 f c, convert list
+files: convert.c
+run: convert.c
+
+name: hexview
+version: 1.0
+desc: Look inside any file in hex: hexview FILE
+files: hexview.c
+run: hexview.c
+
+name: mines
+version: 1.0
+desc: Find the hidden mines from the numbers around them
+files: mines.c
+run: mines.c
+
+name: notes
+version: 1.0
+desc: Quick notes with dates: notes, notes add TEXT, notes find WORD
+files: notes.c
+run: notes.c
+
 name: rpn
 version: 1.0
 desc: A reverse Polish notation calculator
@@ -18,6 +54,12 @@ version: 1.0
 desc: Snake: steer with the arrow keys, eat to grow
 files: snake.c
 run: snake.c
+
+name: timer
+version: 1.0
+desc: Stopwatch with laps, and a countdown timer: timer [5m]
+files: timer.c
+run: timer.c
 
 name: weather
 version: 1.0

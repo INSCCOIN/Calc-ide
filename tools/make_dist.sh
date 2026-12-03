@@ -4,8 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=0.5
-NOTES="Network clock (date), package manager (pkg), web IDE, firmware update over Wi-Fi (update)"
+V=0.51
+NOTES="pkg installed shows sizes, pkg remove asks first, 7 new packages (blocks calc convert hexview mines notes timer), web IDE input fix"
 mkdir -p dist
 build() {   # dir board sdboot
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCALCIDE_SDBOOT="$3" -DCMAKE_BUILD_TYPE=Release >/dev/null

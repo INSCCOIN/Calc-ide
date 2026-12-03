@@ -1,5 +1,7 @@
 # CalcIDE packages
 
+**Packages here:** blocks, bigclock, calc, convert, hexview, mines, notes, rpn, snake, timer, weather. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.
 
@@ -44,3 +46,119 @@ pkg/
 ## On the PicoCalc
 
 The files are installed in `/pkg/NAME/`. A program can open them there, for example `fopen("/pkg/NAME/words.txt", "r")`. To publish a new version, change the files, raise `version:` and rebuild the index. `pkg upgrade` then installs it.
+
+## Your first package
+
+This walks through making a small package, `dice`, from nothing to
+`pkg install dice` on the PicoCalc. It takes about ten minutes.
+
+### 1. Write the program
+
+You can write it on the PicoCalc (`edit`), in the web IDE, or on a PC.
+Make `pkg/dice/dice.c`:
+
+```c
+// dice.c - roll dice: dice [N] [SIDES]   (default 2 six-sided dice)
+#include <stdio.h>
+#include <stdlib.h>
+#include <picocalc.h>
+
+int main(int argc, char **argv)
+{
+    int n = argc > 1 ? atoi(argv[1]) : 2;
+    int sides = argc > 2 ? atoi(argv[2]) : 6;
+    int i, roll, total = 0;
+    if (n < 1 || n > 20 || sides < 2) { printf("usage: dice [N] [SIDES]\n"); return 1; }
+    srand(millis());
+    for (i = 0; i < n; i++) {
+        roll = rand() % sides + 1;
+        total += roll;
+        textcolor(BRIGHT_YELLOW);
+        printf("[%d] ", roll);
+    }
+    textcolor(WHITE);
+    printf(" total %d\n", total);
+    return 0;
+}
+```
+
+Things worth knowing:
+
+- `main(int argc, char **argv)` gets the words typed after the command, so
+  `dice 3 20` gives `argv[1] = "3"` and `argv[2] = "20"`.
+- `#include <picocalc.h>` gives you the screen, keys, sound and clock
+  (`gotoxy`, `textcolor`, `inkey`, `getkey`, `beep`, `millis`, `date_now`...).
+  [compiler.md](../compiler.md) lists everything.
+- A full-screen program should call `cursor(0)` at the start, and `cls()`
+  and `cursor(1)` before it returns, so the shell looks normal afterwards.
+- Leave the last screen column of the bottom row empty: writing there
+  scrolls the screen.
+- Keep data with the package in `/pkg/dice/`, or small values (a best score)
+  in the page file with `pf_write("dice/best", &best, 4)`.
+
+### 2. Try it
+
+On the PicoCalc: `run dice.c 3 20`. On a PC, from the repository:
+
+```bash
+make
+```
+
+```bash
+CALCIDE_ROOT=$PWD ./build-host/cctool cc /pkg/dice/dice.c -o /dice.cbc
+```
+
+```bash
+CALCIDE_ROOT=$PWD ./build-host/cctool run /dice.cbc 3 20
+```
+
+### 3. Describe it
+
+Make `pkg/dice/pkg.txt`:
+
+```
+version: 1.0
+desc: Roll dice: dice [N] [SIDES]
+run: dice.c
+```
+
+`run:` names the program to compile when someone installs the package; the
+package's name (the folder name) becomes the command. Add `needs: OTHER`
+if it uses another package's files.
+
+### 4. Add it to the index
+
+```bash
+python3 tools/make_pkg_index.py
+```
+
+This rewrites `pkg/index.txt`, the list the PicoCalc downloads. `make test`
+fails if you forget, and it also compiles every package.
+
+### 5. Publish it
+
+Commit `pkg/dice/` and `pkg/index.txt` and push them to the branch the
+PicoCalc reads (`main` by default; `net set github_branch NAME` changes it).
+Then, on the PicoCalc:
+
+```
+pkg update
+pkg install dice
+dice 3 20
+```
+
+To test before pushing, serve the repository from a PC on the same Wi-Fi
+(`python3 -m http.server 8000` in the repository folder) and point the
+PicoCalc at it: `net set pkg_repo http://YOUR-PC:8000/pkg`.
+
+### 6. Update it later
+
+Change the files, raise `version:` (1.0 to 1.1), run
+`tools/make_pkg_index.py` again and push. `pkg update` then shows
+`dice 1.0 -> 1.1`, and `pkg upgrade` installs it.
+
+### Your own repository
+
+A package repository is just a folder of package folders plus `index.txt`,
+on any web server or GitHub repository. Point the PicoCalc at yours with
+`net set pkg_repo gh:USER/REPO/pkg` (or an `http://` / `https://` address).
