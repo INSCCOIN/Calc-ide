@@ -523,9 +523,17 @@ static void __attribute__((noinline, noreturn)) run_on_big_stack(void)
     for (;;) tight_loop_contents();
 }
 
+uint32_t hal_boot_primask;                 /* reported by wifi diag */
+
 int main(void)
 {
+    __asm volatile("mrs %0, primask" : "=r"(hal_boot_primask));
     __asm volatile("msr msp, %0" : : "r"(big_stack + BIG_STACK_WORDS) : "memory");
+    /* A boot loader can start us with interrupts masked (PRIMASK set), and
+     * crt0 does not clear it. Everything else here polls, so that went
+     * unnoticed, but the SDK's timers then never free their alarms and the
+     * Wi-Fi stack (which runs from interrupts) locks up. */
+    __asm volatile("cpsie i" : : : "memory");
     run_on_big_stack();
 }
 

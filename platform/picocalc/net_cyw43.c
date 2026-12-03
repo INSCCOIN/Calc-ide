@@ -64,6 +64,7 @@ static int start(void)
     if (start_failed) return 0;
     catch_faults();
     clear_gpio_irqs();
+    __asm volatile("cpsie i" : : : "memory");      /* see main() */
     if (cyw43_arch_init()) { start_failed = 1; return 0; }   /* -> NET_ERADIO */
     cyw43_arch_enable_sta_mode();
     started = 1;
@@ -744,7 +745,15 @@ void net_diag(void (*log)(const char *fmt, ...))
     uint8_t mac[6];
     uint32_t t0;
     int r, i, n;
+    uint32_t primask;
     catch_faults();
+    __asm volatile("mrs %0, primask" : "=r"(primask));
+    {
+        extern uint32_t hal_boot_primask;
+        log("interrupts at power-on: %s; now: %s", (hal_boot_primask & 1) ? "OFF (boot loader left them off)" : "on",
+            (primask & 1) ? "OFF (fixing now)" : "on");
+    }
+    __asm volatile("cpsie i" : : : "memory");
     log("clk_sys %u MHz, radio SPI divider %d (SPI %u MHz)", (unsigned)(clock_get_hz(clk_sys) / 1000000),
         CYW43_PIO_CLOCK_DIV_INT, (unsigned)(clock_get_hz(clk_sys) / 2000000 / CYW43_PIO_CLOCK_DIV_INT));
     log("pins: GP23 %d  GP24 %d  GP25 %d  GP29 %d   GP24 pulls: up %d down %d", gpio_get(23), gpio_get(24),
