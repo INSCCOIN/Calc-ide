@@ -106,6 +106,30 @@ static void update_modifiers(int code, int state)
  * a second until it is released (key_repeat_delay 0 = the controller's
  * single repeat) */
 static int held_code, held_key;
+static uint8_t down[8];         /* the keys held now, for keydown() */
+
+static void down_set(int code, int on)
+{
+    int i, free_i = -1;
+    for (i = 0; i < 8; i++) {
+        if (down[i] == code) { if (!on) down[i] = 0; return; }
+        if (!down[i] && free_i < 0) free_i = i;
+    }
+    if (on && free_i >= 0) down[free_i] = (uint8_t)code;
+}
+
+int kbd_is_down(int key)
+{
+    int i;
+    for (i = 0; i < 8; i++) {
+        int c = down[i];
+        if (!c) continue;
+        if (c == key) return 1;
+        if (c >= 'a' && c <= 'z' && c - 32 == key) return 1;
+        if (c >= 'A' && c <= 'Z' && c + 32 == key) return 1;
+    }
+    return 0;
+}
 static uint32_t next_repeat;
 
 int kbd_poll(void)
@@ -125,6 +149,8 @@ int kbd_poll(void)
     state = v & 0xFF;
     update_modifiers(code, state);
     if (state == ST_RELEASED && code == held_code) held_code = 0;
+    if (state == ST_PRESSED || state == ST_HOLD) down_set(code, 1);
+    else if (state == ST_RELEASED) down_set(code, 0);
     if (state != ST_PRESSED && state != ST_HOLD) return 0;
     if (code == KEY_CTRL_CODE || code == KEY_ALT_CODE || code == KEY_LSHIFT_CODE || code == KEY_RSHIFT_CODE) return 0;
     key = code;

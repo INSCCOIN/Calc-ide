@@ -35,6 +35,9 @@ typedef struct {
     int cpu_mhz;        /* 0 = leave at default */
     int vm_mem_kb;      /* VM memory for programs */
     int vm_stack_kb;
+    int wifi_reserve_kb;     /* kept free for Wi-Fi/HTTPS while a program runs (Pico 2 W) */
+    int wifi_off_reserve_kb; /* the same when Wi-Fi is off and the program has no network calls */
+    int code_cache_kb;       /* flash for running programs in place (after a restart) */
     int history;        /* lines of shell history */
     int click;          /* key click */
     int lcd_bits;       /* 16 or 18 bits per pixel */

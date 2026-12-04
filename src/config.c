@@ -86,6 +86,9 @@ void conf_defaults(void)
     g_conf.cpu_mhz = 0;
     g_conf.vm_mem_kb = 0;                    /* 0 = auto: all free memory */
     g_conf.vm_stack_kb = 32;
+    g_conf.wifi_reserve_kb = 96;
+    g_conf.wifi_off_reserve_kb = 16;
+    g_conf.code_cache_kb = 256;
     g_conf.history = 32;
     g_conf.click = 0;
     g_conf.lcd_bits = 16;
@@ -146,6 +149,9 @@ static IntKey ikeys[] = {
     {"cpu_mhz", &g_conf.cpu_mhz, 0, 300, 0},
     {"vm_mem_kb", &g_conf.vm_mem_kb, 0, 480, 0},
     {"vm_stack_kb", &g_conf.vm_stack_kb, 4, 128, 0},
+    {"wifi_reserve_kb", &g_conf.wifi_reserve_kb, 16, 256, 0},
+    {"wifi_off_reserve_kb", &g_conf.wifi_off_reserve_kb, 8, 256, 0},
+    {"code_cache_kb", &g_conf.code_cache_kb, 0, 1024, 0},
     {"history", &g_conf.history, 4, 200, 0},
     {"key_click", &g_conf.click, 0, 1, 0},
     {"lcd_bits", &g_conf.lcd_bits, 16, 18, 0},

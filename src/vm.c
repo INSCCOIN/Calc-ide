@@ -27,6 +27,7 @@
 #include "vfs.h"
 #include "config.h"
 #include "pf.h"
+#include "codecache.h"
 #include "lineedit.h"
 #include "sound.h"
 
@@ -58,7 +59,9 @@ typedef struct VM {
     uint32_t  data_end;
     uint32_t  heap_start;
     uint32_t  stack_limit;
-    uint32_t  free_list;        /* address of the first free block, 0 if none */
+    uint32_t  bins[56];         /* free blocks by size class (heap below), 0 = empty */
+    uint64_t  binmap;           /* bit i: bins[i] has a block */
+    uint32_t  heap_end;         /* the sentinel block at the top of the heap */
     uint32_t  heap_used;
     int32_t   ost[OSTK + 8];
     int       osp;
@@ -184,6 +187,8 @@ static uint32_t vaddr(VM *vm, const void *p)
     return (uint32_t)((const uint8_t *)p - vm->mem);
 }
 
+static void vm_blit(VM *vm, int x, int y, int w, int h, uint32_t px, uint32_t pal, int indexed, int scale);
+
 static inline float i2f(int32_t b) { float f; memcpy(&f, &b, 4); return f; }
 static inline int32_t f2i(float f) { int32_t b; memcpy(&b, &f, 4); return b; }
 
@@ -191,95 +196,185 @@ static inline int32_t f2i(float f) { int32_t b; memcpy(&b, &f, 4); return b; }
 /* heap                                                                */
 /* ------------------------------------------------------------------ */
 
-/* Block: [size | used][next if free]. size includes the 8-byte header. */
+/* Segregated free lists with boundary tags.
+ *
+ *   used block:  [size | flags]["CLAM"][user data ...]
+ *   free block:  [size | flags][next][prev] ... [size]
+ *
+ * size includes the 8-byte header and is a multiple of 8 (at least 16).
+ * Flag 1 = in use, flag 2 = the block before this one is free (so its size
+ * sits in the word just below this header). Free blocks are kept in 56 bins:
+ * one per size up to 248 bytes, then two per power of two. malloc takes the
+ * first block of the smallest bin that must fit (a bitmap finds it at once)
+ * and free merges with both neighbours in constant time; no list is ever
+ * walked from the start of the heap. A used 8-byte block at the top stops
+ * merging there. */
 #define HDR 8
+#define NBINS 56
+#define F_USED 1u
+#define F_PFREE 2u
+#define MAGIC 0x4D414C43u      /* "CLAM": marks a live block */
 
 static uint32_t W(VM *vm, uint32_t a) { return rd32(vm->mem + a); }
 static void SW(VM *vm, uint32_t a, uint32_t v) { memcpy(vm->mem + a, &v, 4); }
+
+static int bin_of(uint32_t sz)
+{
+    int l, i;
+    if (sz < 256) return (int)(sz >> 3) - 2;
+    for (l = 8; l < 31 && (sz >> (l + 1)); l++) { }
+    i = 30 + (l - 8) * 2 + (int)((sz >> (l - 1)) & 1);
+    return i < NBINS ? i : NBINS - 1;
+}
+
+static void bin_add(VM *vm, uint32_t b, uint32_t sz)
+{
+    int i = bin_of(sz);
+    uint32_t h = vm->bins[i];
+    SW(vm, b + 4, h);
+    SW(vm, b + 8, 0);
+    if (h) SW(vm, h + 8, b);
+    vm->bins[i] = b;
+    vm->binmap |= (uint64_t)1 << i;
+    SW(vm, b + sz - 4, sz);
+}
+
+static void bin_del(VM *vm, uint32_t b, uint32_t sz)
+{
+    int i = bin_of(sz);
+    uint32_t nx = W(vm, b + 4), pv = W(vm, b + 8);
+    if (pv) SW(vm, pv + 4, nx);
+    else vm->bins[i] = nx;
+    if (nx) SW(vm, nx + 8, pv);
+    if (!vm->bins[i]) vm->binmap &= ~((uint64_t)1 << i);
+}
 
 static void heap_init(VM *vm)
 {
     uint32_t start = (vm->heap_start + 7) & ~7u;
     uint32_t end = vm->stack_limit & ~7u;
+    memset(vm->bins, 0, sizeof vm->bins);
+    vm->binmap = 0;
     vm->heap_start = start;
     vm->heap_used = 0;
-    if (end > start + 16) {
-        SW(vm, start, end - start);
-        SW(vm, start + 4, 0);
-        vm->free_list = start;
-    } else vm->free_list = 0;
+    vm->heap_end = 0;
+    if (end < start + 32) return;
+    vm->heap_end = end - 8;
+    SW(vm, vm->heap_end, 8 | F_USED | F_PFREE);       /* the sentinel */
+    SW(vm, vm->heap_end + 4, MAGIC);
+    SW(vm, start, vm->heap_end - start);
+    bin_add(vm, start, vm->heap_end - start);
+}
+
+/* the free block b (size sz) becomes a used block of `need` bytes */
+static uint32_t take(VM *vm, uint32_t b, uint32_t sz, uint32_t need)
+{
+    uint32_t pf = W(vm, b) & F_PFREE;
+    bin_del(vm, b, sz);
+    if (sz - need >= 16) {                  /* split: the rest stays free */
+        uint32_t r = b + need;
+        SW(vm, r, sz - need);
+        bin_add(vm, r, sz - need);
+        sz = need;
+    } else {
+        uint32_t n = b + sz;
+        SW(vm, n, W(vm, n) & ~F_PFREE);
+    }
+    SW(vm, b, sz | F_USED | pf);
+    SW(vm, b + 4, MAGIC);
+    vm->heap_used += sz;
+    if (b + sz - vm->heap_start > vm_last.heap_peak) vm_last.heap_peak = b + sz - vm->heap_start;
+    return b + HDR;
 }
 
 static uint32_t vm_malloc(VM *vm, uint32_t n)
 {
-    uint32_t need, prev = 0, b;
+    uint32_t need, b;
+    uint64_t m;
+    int i;
     if (n == 0) n = 1;
-    if (n > vm->mem_size) return 0;
+    if (n > vm->mem_size || !vm->heap_end) return 0;
     need = (n + HDR + 7) & ~7u;
-    for (b = vm->free_list; b; prev = b, b = W(vm, b + 4)) {
-        uint32_t sz = W(vm, b);
-        if (sz >= need) {
-            uint32_t nx = W(vm, b + 4);
-            if (sz - need >= 16) {
-                uint32_t r = b + need;
-                SW(vm, r, sz - need);
-                SW(vm, r + 4, nx);
-                nx = r;
-                sz = need;
-            }
-            if (prev) SW(vm, prev + 4, nx);
-            else vm->free_list = nx;
-            SW(vm, b, sz | 1);
-            SW(vm, b + 4, 0x4D414C43);   /* "CLAM": marks a live block */
-            vm->heap_used += sz;
-            if (b + sz - vm->heap_start > vm_last.heap_peak) vm_last.heap_peak = b + sz - vm->heap_start;
-            return b + HDR;
-        }
+    if (need < 16) need = 16;
+    i = bin_of(need);
+    if (i >= 30) {                          /* a mixed-size bin: look for one that fits */
+        for (b = vm->bins[i]; b; b = W(vm, b + 4))
+            if ((W(vm, b) & ~7u) >= need) return take(vm, b, W(vm, b) & ~7u, need);
+        i++;
     }
-    return 0;
+    m = i < 64 ? vm->binmap >> i : 0;
+    if (!m) return 0;
+    while (!(m & 1)) { m >>= 1; i++; }
+    b = vm->bins[i];
+    return take(vm, b, W(vm, b) & ~7u, need);
 }
 
 static void vm_free(VM *vm, uint32_t p)
 {
-    uint32_t b, sz, prev = 0, cur;
+    uint32_t b, h, sz, n, nh;
     if (p == 0) return;
     b = p - HDR;
-    if (p < vm->heap_start + HDR || p >= vm->stack_limit || (p & 7)) vm_fail(vm, "free() of a pointer that was not allocated");
-    sz = W(vm, b);
-    if (!(sz & 1) || W(vm, b + 4) != 0x4D414C43) vm_fail(vm, "free() of an invalid or already freed pointer");
-    sz &= ~1u;
+    if (p < vm->heap_start + HDR || p >= vm->heap_end || (p & 7)) vm_fail(vm, "free() of a pointer that was not allocated");
+    h = W(vm, b);
+    if (!(h & F_USED) || W(vm, b + 4) != MAGIC) vm_fail(vm, "free() of an invalid or already freed pointer");
+    sz = h & ~7u;
     vm->heap_used -= sz;
-    /* insert in address order, merging with neighbours */
-    for (cur = vm->free_list; cur && cur < b; prev = cur, cur = W(vm, cur + 4)) { }
-    SW(vm, b, sz);
-    SW(vm, b + 4, cur);
-    if (cur && b + sz == cur) {
-        SW(vm, b, sz + W(vm, cur));
-        SW(vm, b + 4, W(vm, cur + 4));
+    SW(vm, b + 4, 0);
+    n = b + sz;
+    nh = W(vm, n);
+    if (!(nh & F_USED)) {                   /* merge with the next block */
+        bin_del(vm, n, nh & ~7u);
+        sz += nh & ~7u;
     }
-    if (prev) {
-        SW(vm, prev + 4, b);
-        if (prev + W(vm, prev) == b) {
-            SW(vm, prev, W(vm, prev) + W(vm, b));
-            SW(vm, prev + 4, W(vm, b + 4));
-        }
-    } else vm->free_list = b;
+    if (h & F_PFREE) {                      /* and with the one before */
+        uint32_t psz = W(vm, b - 4), pb = b - psz;
+        bin_del(vm, pb, psz);
+        b = pb;
+        sz += psz;
+        h = W(vm, pb);
+    }
+    SW(vm, b, sz | (h & F_PFREE));
+    bin_add(vm, b, sz);
+    n = b + sz;
+    SW(vm, n, W(vm, n) | F_PFREE);
 }
 
 static uint32_t heap_free_bytes(VM *vm)
 {
     uint32_t b, t = 0;
-    for (b = vm->free_list; b; b = W(vm, b + 4)) t += W(vm, b) - HDR;
+    int i;
+    for (i = 0; i < NBINS; i++)
+        for (b = vm->bins[i]; b; b = W(vm, b + 4)) t += (W(vm, b) & ~7u) - HDR;
     return t;
 }
 
 static uint32_t vm_realloc(VM *vm, uint32_t p, uint32_t n)
 {
-    uint32_t np, old;
+    uint32_t np, old, b, sz, need, nx, nh;
     if (!p) return vm_malloc(vm, n);
-    old = (W(vm, p - HDR) & ~1u) - HDR;
-    if (p < vm->heap_start || W(vm, p - HDR + 4) != 0x4D414C43) vm_fail(vm, "realloc() of an invalid pointer");
+    b = p - HDR;
+    if (p < vm->heap_start + HDR || p >= vm->heap_end || (p & 7) || !(W(vm, b) & F_USED) || W(vm, b + 4) != MAGIC)
+        vm_fail(vm, "realloc() of an invalid pointer");
+    sz = W(vm, b) & ~7u;
+    old = sz - HDR;
     if (n <= old) return p;
+    need = (n + HDR + 7) & ~7u;
+    nx = b + sz;
+    nh = W(vm, nx);
+    if (!(nh & F_USED) && sz + (nh & ~7u) >= need) {    /* grow into the free block after it */
+        uint32_t tot = sz + (nh & ~7u);
+        bin_del(vm, nx, nh & ~7u);
+        if (tot - need >= 16) {
+            uint32_t r = b + need;
+            SW(vm, r, tot - need);
+            bin_add(vm, r, tot - need);
+            tot = need;
+        } else SW(vm, b + tot, W(vm, b + tot) & ~F_PFREE);
+        SW(vm, b, tot | F_USED | (W(vm, b) & F_PFREE));
+        vm->heap_used += tot - sz;
+        if (b + tot - vm->heap_start > vm_last.heap_peak) vm_last.heap_peak = b + tot - vm->heap_start;
+        return p;
+    }
     np = vm_malloc(vm, n);
     if (!np) return 0;
     memcpy(vm->mem + np, vm->mem + p, old);
@@ -770,6 +865,7 @@ enum {
     SYS_HTTPGET, SYS_HTTPGETSTR, SYS_NETERROR,
     SYS_DATENOW = 222, SYS_DATESTR,
     SYS_ENCBUF, SYS_DECBUF, SYS_GETPASS, SYS_SECRETPUT, SYS_SECRETGET, SYS_SHA256,
+    SYS_BLIT = 230, SYS_BLIT8, SYS_KEYDOWN, SYS_WIFISCAN, SYS_WIFIINFO, SYS_DNS,
     SYS_COUNT
 };
 
@@ -1365,6 +1461,22 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;
     case SYS_REFRESH: con_flush(); return 0;
+    case SYS_BLIT: con_flush(); vm_blit(vm, a[0], a[1], a[2], a[3], (uint32_t)a[4], 0, 0, 1); return 0;
+    case SYS_BLIT8: con_flush(); vm_blit(vm, a[0], a[1], a[2], a[3], (uint32_t)a[4], (uint32_t)a[5], 1, a[6]); return 0;
+    case SYS_KEYDOWN:
+        if (hal_key_drain(conf_is_break, con_unget)) vm_fail(vm, "break");
+        return hal_key_down(a[0]);
+    case SYS_WIFISCAN: return net_brk(vm, netvm_wifi_scan((char *)vptr(vm, a[0], (uint32_t)(a[1] > 0 ? a[1] : 1)), a[1]));
+    case SYS_WIFIINFO: {
+        int32_t v[3];
+        int r = netvm_wifi_info((char *)vptr(vm, a[0], 33), v);
+        chk(vm, (uint32_t)a[1], 12);
+        SW(vm, (uint32_t)a[1], (uint32_t)v[0]);
+        SW(vm, (uint32_t)a[1] + 4, (uint32_t)v[1]);
+        SW(vm, (uint32_t)a[1] + 8, (uint32_t)v[2]);
+        return r;
+    }
+    case SYS_DNS: return net_brk(vm, netvm_dns(vstr(vm, a[0]), (char *)vptr(vm, a[1], 16)));
     case SYS_SLEEP: vm_delay(vm, a[0] * 1000); return 0;
     default:
         snprintf(buf, sizeof buf, "unknown builtin %d", id);
@@ -1807,11 +1919,105 @@ housekeeping:
 /* loading                                                             */
 /* ------------------------------------------------------------------ */
 
+/* blit(x, y, w, h, px): RGB565 pixels from program memory to the screen;
+ * blit8(x, y, w, h, px, pal, scale): 8-bit colour numbers through a palette
+ * of RGB565 values, each pixel drawn scale x scale. Clipped to the screen;
+ * sent a few lines at a time. */
+static void vm_blit(VM *vm, int x, int y, int w, int h, uint32_t px, uint32_t pal, int indexed, int scale)
+{
+    enum { SW_ = 320 };
+    uint16_t *buf;
+    int sx0, sx1, sy0, sy1, sy, rows, k, bpp = indexed ? 1 : 2, out_w;
+    if (scale < 1) scale = 1;
+    if (scale > 8) scale = 8;
+    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
+    chk(vm, px, (uint32_t)(w * h * bpp));
+    if (indexed) chk(vm, pal, 2);
+    /* the source columns and rows that land on the screen */
+    sx0 = x < 0 ? (-x + scale - 1) / scale : 0;
+    sy0 = y < 0 ? (-y + scale - 1) / scale : 0;
+    sx1 = w; sy1 = h;
+    while (sx1 > sx0 && x + sx1 * scale > SW_) sx1--;
+    while (sy1 > sy0 && y + sy1 * scale > SW_) sy1--;
+    if (sx1 <= sx0 || sy1 <= sy0) return;
+    out_w = (sx1 - sx0) * scale;
+    rows = 4096 / out_w;
+    if (rows < 1) rows = 1;
+    if (!(buf = (uint16_t *)malloc((size_t)out_w * (size_t)rows * 2))) { rows = 1; if (!(buf = (uint16_t *)malloc((size_t)out_w * 2))) return; }
+    for (sy = sy0; sy < sy1; ) {
+        int n = 0, oy = y + sy * scale;
+        while (sy < sy1 && n + scale <= rows) {
+            uint16_t *o = buf + (size_t)n * out_w;
+            const uint8_t *src = vm->mem + px + (uint32_t)(sy * w + sx0) * (uint32_t)bpp;
+            int c;
+            for (c = 0; c < sx1 - sx0; c++) {
+                uint16_t v;
+                if (indexed) {
+                    uint32_t pa = pal + (uint32_t)src[c] * 2u;
+                    v = pa + 2 <= vm->mem_size ? (uint16_t)(vm->mem[pa] | vm->mem[pa + 1] << 8) : 0;
+                } else v = (uint16_t)(src[c * 2] | src[c * 2 + 1] << 8);
+                for (k = 0; k < scale; k++) o[c * scale + k] = v;
+            }
+            for (k = 1; k < scale; k++) memcpy(o + (size_t)k * out_w, o, (size_t)out_w * 2);
+            n += scale;
+            sy++;
+        }
+        if (!n) {                               /* scale taller than the buffer: one line at a time */
+            const uint8_t *src = vm->mem + px + (uint32_t)(sy * w + sx0) * (uint32_t)bpp;
+            int c;
+            for (c = 0; c < sx1 - sx0; c++) {
+                uint16_t v;
+                if (indexed) {
+                    uint32_t pa = pal + (uint32_t)src[c] * 2u;
+                    v = pa + 2 <= vm->mem_size ? (uint16_t)(vm->mem[pa] | vm->mem[pa + 1] << 8) : 0;
+                } else v = (uint16_t)(src[c * 2] | src[c * 2 + 1] << 8);
+                for (k = 0; k < scale; k++) buf[c * scale + k] = v;
+            }
+            for (k = 0; k < scale; k++) hal_blit(x + sx0 * scale, oy + k, out_w, 1, buf);
+            sy++;
+            continue;
+        }
+        hal_blit(x + sx0 * scale, oy, out_w, n, buf);
+    }
+    free(buf);
+}
+
+/* 1 if the code calls any network builtin: OP_SYS id (73, lo, hi) with an
+ * id from the network range. A stray match only keeps the bigger reserve. */
+static int uses_net(const uint8_t *code, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i + 2 < n; i++)
+        if (code[i] == OP_SYS) {
+            int id = (code[i + 1] | code[i + 2] << 8) & 0x7FFF;
+            if ((id >= SYS_WIFIUP && id <= SYS_NETERROR) || (id >= SYS_WIFISCAN && id <= SYS_DNS)) return 1;
+        }
+    return 0;
+}
+
+/* RAM kept back from a program: on the Pico 2 W the Wi-Fi reserve while
+ * Wi-Fi is on or the program has network calls, else the smaller one (both
+ * settings); 16 KB on builds without Wi-Fi. The PC build acts as a Pico 2 W
+ * only when CALCIDE_WIFI_RESERVE is set (tests). code = 0: a program
+ * without network calls. */
+uint32_t vm_reserve_kb(const uint8_t *code, uint32_t n)
+{
+#ifndef CALCIDE_WIFI
+#ifdef PICO_BUILD
+    (void)code; (void)n;
+    return 16;
+#else
+    if (!getenv("CALCIDE_WIFI_RESERVE")) return 16;
+#endif
+#endif
+    return (uint32_t)(net_wifi_up() || (code && uses_net(code, n)) ? g_conf.wifi_reserve_kb : g_conf.wifi_off_reserve_kb);
+}
+
 int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char **argv)
 {
     VM *vm;
     uint32_t code_size, data_init, data_total, entry, nlines, nfuncs, fsize, nfiles, lsize, vsize;
-    uint32_t off, want, stack;
+    uint32_t off, want, stack, reserve_kb = 0;
     int i, rc;
     if (len < 48 || rd32(img) != CBC_MAGIC) { con_printf("%s: not a CalcIDE program (.cbc)\n", name); return -1; }
     if (rd32(img + 4) != CBC_VERSION) { con_printf("%s: compiled for another version, recompile it\n", name); return -1; }
@@ -1846,12 +2052,11 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     if (stack < 4096) stack = 4096;
     {
         /* vm_mem_kb = 0: everything free, less a reserve for the file system
-         * (and, with Wi-Fi, for HTTPS: mbedTLS needs ~60 KB during a handshake) */
-#ifdef CALCIDE_WIFI
-        const size_t reserve = 96 * 1024;
-#else
-        const size_t reserve = 16 * 1024;
-#endif
+         * (and, with Wi-Fi, for HTTPS: mbedTLS needs ~60 KB during a handshake).
+         * The Wi-Fi reserve is only kept while Wi-Fi is on or when the program
+         * itself has network calls; both sizes are settings. */
+        const size_t reserve = (size_t)vm_reserve_kb(vm->code, code_size) * 1024;
+        reserve_kb = (uint32_t)(reserve / 1024);
         size_t largest = hal_ram_largest();
         want = g_conf.vm_mem_kb ? (uint32_t)g_conf.vm_mem_kb * 1024u
                                 : (largest > reserve + 8 * 1024 ? (uint32_t)(largest - reserve) : 0);
@@ -1917,6 +2122,7 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     vm->last_poll = vm->t0;
     memset(&vm_last, 0, sizeof vm_last);
     vm_last.mem_size = want;
+    vm_last.reserve_kb = reserve_kb;
 
     g_vm = vm;
     if (vm_debug_request) { vm_debug_request = 0; dbg_start(vm); }
@@ -1953,7 +2159,17 @@ int vm_run_file(const char *path, int argc, char **argv)
         int kind;
         const void *p = pf_find(path + 3, &len, &kind);
         if (!p) { con_printf("run: '%s' is not in the page file\n", path + 3); return -1; }
-        return vm_run_image((const uint8_t *)p, len, path, argc, argv);
+        rc = vm_run_image((const uint8_t *)p, len, path, argc, argv);
+        vm_last.from_flash = 1;
+        return rc;
+    }
+    {   /* the code cache: run it in place from flash, only data in RAM */
+        const uint8_t *fl = cc_get(path, &len);
+        if (fl) {
+            rc = vm_run_image(fl, len, path, argc, argv);
+            vm_last.from_flash = 1;
+            return rc;
+        }
     }
     img = (uint8_t *)vfs_load(path, &len, 0);
     if (!img) { con_printf("run: cannot open %s\n", path); return -1; }

@@ -8,6 +8,7 @@
 #define _DEFAULT_SOURCE
 #include "hal.h"
 #include "vfs.h"
+#include "shell.h"
 #include <stdio.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -93,6 +94,7 @@ uint64_t hal_micros(void) { return now_us() - t_start; }
 uint32_t hal_host_time(void) { return getenv("CALCIDE_NOCLOCK") ? 0 : (uint32_t)time(0); }
 
 const char *hal_fw_variant(void) { return "pc"; }
+const char hal_fw_id[] = "CALCIDE-FW-ID:v=" CALCIDE_VERSION ";b=pc;";
 
 /* the PC build has no firmware of its own: CALCIDE_FW_CURRENT names a file
  * that stands for it (tests) */
@@ -312,6 +314,30 @@ int hal_key(void)
 
 int hal_modifiers(void) { return 0; }
 
+/* a terminal sends no key releases: a key counts as held for 150 ms after
+ * it was last seen (a held key repeats faster than that) */
+static uint32_t key_seen[512];
+
+int hal_key_down(int key)
+{
+    uint32_t t;
+    if (key < 0 || key >= 512 || !key_seen[key]) return 0;
+    t = hal_millis() - key_seen[key];
+    if (key >= 'a' && key <= 'z' && key_seen[key - 32] && hal_millis() - key_seen[key - 32] < t) t = hal_millis() - key_seen[key - 32];
+    return t < 150;
+}
+
+int hal_key_drain(int (*is_break)(int key), void (*queue)(int key))
+{
+    int k, guard = 0;
+    while ((k = hal_key()) >= 0 && guard++ < 32) {
+        if (k < 512) key_seen[k] = hal_millis() | 1;
+        if (is_break(k)) return 1;
+        queue(k);
+    }
+    return 0;
+}
+
 int hal_poll_break(int (*is_break)(int key), void (*queue)(int key))
 {
     int k;
@@ -455,6 +481,40 @@ const char *hal_chip(void) { return "host"; }
 void hal_reboot(void) { restore(); exit(0); }
 void hal_poweroff(void) { restore(); exit(0); }
 void hal_reboot_to_bootloader(void) { restore(); exit(0); }
+
+/* the code cache: host memory, saved to CALCIDE_CC=FILE if set (tests) */
+#include "config.h"
+static uint8_t *cc_mem;
+static uint32_t cc_bytes, cc_latched;
+
+uint32_t hal_cc_size(void)
+{
+    if (!cc_latched) {
+        const char *p = getenv("CALCIDE_CC");
+        cc_latched = 1;
+        cc_bytes = (uint32_t)g_conf.code_cache_kb * 1024u & ~4095u;
+        if (cc_bytes && (cc_mem = (uint8_t *)malloc(cc_bytes))) {
+            FILE *f = p ? fopen(p, "rb") : 0;
+            memset(cc_mem, 0xFF, cc_bytes);
+            if (f) { if (fread(cc_mem, 1, cc_bytes, f)) { } fclose(f); }
+        } else cc_bytes = 0;
+    }
+    return cc_bytes;
+}
+
+const uint8_t *hal_cc_base(void) { return hal_cc_size() ? cc_mem : 0; }
+
+int hal_cc_write(uint32_t off, const void *sector)
+{
+    const char *p = getenv("CALCIDE_CC");
+    if (!hal_cc_size() || off % 4096 || off + 4096 > cc_bytes) return 0;
+    memcpy(cc_mem + off, sector, 4096);
+    if (p) {
+        FILE *f = fopen(p, "wb");
+        if (f) { fwrite(cc_mem, 1, cc_bytes, f); fclose(f); }
+    }
+    return 1;
+}
 
 int hal_pf_pages(void) { return PF_PAGES; }
 int hal_pf_page_size(void) { return PF_PSIZE; }

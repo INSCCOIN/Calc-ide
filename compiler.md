@@ -175,6 +175,9 @@ Everything below is always declared, so `#include` lines are optional. The full 
 | `float temperature(void)`, `int cpu_temp(void)` | chip temperature in °C |
 | `void pixel(x, y, color)`, `fillrect(x, y, w, h, color)`, `line(x0, y0, x1, y1, color)` | direct drawing on the 320×320 panel (RGB565) |
 | `int rgb(int r, int g, int b)` | make an RGB565 colour |
+| `void blit(x, y, w, h, void *px)` | copy `w`×`h` RGB565 pixels (`unsigned short`) to the panel at once, clipped to the screen |
+| `void blit8(x, y, w, h, void *px, void *pal, int scale)` | the same from 8-bit colour numbers through a palette of 256 RGB565 values, each pixel drawn `scale`×`scale` (the `game` package's double buffer) |
+| `int keydown(int key)` | 1 while a key is held down (`'a'`, `' '`, `KEY_LEFT` …); for games |
 | `int play(char *notes)` | play a tune on the 4-channel synthesizer: `play("T140 ISQ L8 C4 E4 G4 C5/2 \| K SN K SN")`, or a song file with `play("@/calcide/songs/ode.song")` (see the synthesizer section in commands.md, and [SONGS.md](SONGS.md) for a tutorial and the `jukebox.c` demo); 0, or -1 for a bad song |
 | `int play_wav(char *path)` | play a PCM `.wav` (8/16-bit, mono/stereo, up to 48 kHz); 0 or -1 |
 | `int play_to_wav(char *notes, char *path)` | render a tune, or `"@/file.song"`, to a `.wav` file instead of the speakers (8-bit mono, 16 kHz); 0 or -1 |

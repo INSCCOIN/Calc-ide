@@ -1,0 +1,3 @@
+version: 1.0
+desc: game.h: sprites, tile maps, double buffering, held keys, sound effects (+ Starfall)
+run: starfall.c

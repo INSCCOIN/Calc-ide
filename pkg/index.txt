@@ -40,6 +40,12 @@ desc: A tiny database: key/value stores and CSV tables, db query; db.h for C
 files: db.c db.h
 run: db.c
 
+name: game
+version: 1.0
+desc: game.h: sprites, tile maps, double buffering, held keys, sound effects (+ Starf
+files: game.h starfall.c
+run: starfall.c
+
 name: ha
 version: 1.0
 desc: Home Assistant over MQTT: switch lights from the PicoCalc (Wi-Fi)
@@ -165,6 +171,12 @@ desc: Weather dashboard from wttr.in; weather summary sends it to your phone
 files: settings.txt weather.c
 run: weather.c
 needs: notify
+
+name: wifitool
+version: 1.0
+desc: Wi-Fi debugging: status, scan, signal meter and log, ping, DNS, ports, speed, d
+files: wifitool.c
+run: wifitool.c
 
 name: worldclock
 version: 1.0

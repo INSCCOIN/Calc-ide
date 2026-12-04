@@ -16,9 +16,12 @@ typedef struct {
     uint32_t ms;
     uint32_t mem_size;
     uint32_t heap_peak;
+    uint32_t reserve_kb;     /* RAM kept back for the system while it ran */
+    uint32_t from_flash;     /* the code ran from flash (pf or the code cache) */
     uint32_t stack_peak;
 } VmStats;
 extern VmStats vm_last;
+uint32_t vm_reserve_kb(const uint8_t *code, uint32_t n);
 
 /* set to 1 and the next program runs under the debugger (`debug`) */
 extern int vm_debug_request;

@@ -12,6 +12,7 @@
 #include "http.h"
 #include "vfs.h"
 #include "console.h"
+#include "hal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -159,6 +160,47 @@ int netvm_udp_recv(int h, void *buf, int n, int timeout_ms, char *from)
     r = net_udp_recv(hs[h].sock, buf, n, &ip, &port, timeout_ms);
     if (r >= 0 && from) { net_ipstr(ip, from); sprintf(from + strlen(from), ":%d", port); }
     return r;
+}
+
+/* wifi_scan(buf, max): one line per network, "RSSI CHANNEL SECURE SSID" */
+int netvm_wifi_scan(char *buf, int max)
+{
+    static net_ap ap[24];
+    int n, i, len = 0;
+    if (max > 0) buf[0] = 0;
+    n = net_wifi_scan(ap, 24, 8000);
+    if (n < 0) return fail(n);
+    for (i = 0; i < n; i++) {
+        char line[64];
+        int l = snprintf(line, sizeof line, "%d %d %d %s\n", ap[i].rssi, ap[i].channel, ap[i].secure, ap[i].ssid);
+        if (len + l + 1 > max) break;
+        memcpy(buf + len, line, (size_t)l + 1);
+        len += l;
+    }
+    return i;
+}
+
+/* wifi_info(ssid, v): v[0] signal dBm, v[1] address, v[2] gateway; 1 if joined */
+int netvm_wifi_info(char *ssid, int32_t *v)
+{
+    uint32_t ip = 0, gw = 0;
+    int rssi = 0, up = net_supported() && net_wifi_info(ssid, &ip, &gw, &rssi);
+    if (!up) ssid[0] = 0;
+    v[0] = rssi; v[1] = (int32_t)ip; v[2] = (int32_t)gw;
+    return up;
+}
+
+/* dns_lookup(host, ip): the time it took in ms, or an error (< 0) */
+int netvm_dns(const char *host, char *out)
+{
+    uint32_t ip, t0 = hal_millis();
+    int r;
+    out[0] = 0;
+    if (!net_supported()) return fail(NET_ENOTSUP);
+    if (!net_wifi_up()) return fail(NET_ENOWIFI);
+    if ((r = net_resolve(host, &ip, g_net.timeout * 1000)) != NET_OK) return fail(r);
+    net_ipstr(ip, out);
+    return (int)(hal_millis() - t0);
 }
 
 int netvm_ping(const char *host)

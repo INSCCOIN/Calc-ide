@@ -46,6 +46,8 @@ extern volatile uint32_t hal_idle_ms;
 uint32_t hal_random32(void);            /* hardware noise (ring oscillator), for salts */   /* ms spent in hal_sleep_ms: idle time, for top */
 
 int  hal_key(void);                     /* -1 if nothing is waiting */
+int  hal_key_down(int key);             /* 1 while the key is held (after hal_key_drain) */
+int  hal_key_drain(int (*is_break)(int key), void (*queue)(int key));  /* 1 = break key */
 /* drain the keyboard: 1 if a break key was pressed; other keys go to queue() */
 int  hal_poll_break(int (*is_break)(int key), void (*queue)(int key));
 void hal_blit(int x, int y, int w, int h, const uint16_t *px);  /* RGB565 pixels */
@@ -107,10 +109,18 @@ const void *hal_pf_read(int page);
 int         hal_pf_write(int page, const void *data, int len);
 int         hal_pf_erase(int page);
 
+/* the code cache: a flash region just below the page file where programs
+ * are copied to run in place (src/codecache.c). Its size is the setting
+ * code_cache_kb, read once per boot; 0 if off or if it does not fit. */
+uint32_t       hal_cc_size(void);
+const uint8_t *hal_cc_base(void);                          /* readable in place */
+int            hal_cc_write(uint32_t off, const void *sector);   /* erase + program 4 KB; 1 = ok */
+
 /* firmware update (update.c): the variant this is ("rp2350w",
  * "rp2350w-sdboot", "pc", ...), and installing a downloaded .bin.
  * hal_fw_install returns only on failure (it restarts on success). */
 const char *hal_fw_variant(void);
+extern const char hal_fw_id[];     /* "CALCIDE-FW-ID:v=0.66;b=rp2350w;" in every image (0.66+) */
 int  hal_fw_install(const char *path, char *err, int errlen);
 /* the running firmware saved to a file (for rollback); 0 if it worked */
 int  hal_fw_save_current(const char *path, char *err, int errlen);

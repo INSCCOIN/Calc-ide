@@ -11,6 +11,7 @@
 #include "hal.h"
 #include "picocalc.h"
 #include "config.h"
+#include "shell.h"
 #include "console.h"
 
 #include "pico/stdlib.h"
@@ -220,6 +221,19 @@ int hal_key(void)
     last_kbd_us = (uint32_t)now;
     k = kbd_poll();
     return k ? k : -1;
+}
+
+int kbd_is_down(int key);
+int hal_key_down(int key) { return kbd_is_down(key); }
+
+/* everything the keyboard controller has, releases included (keydown) */
+int hal_key_drain(int (*is_break)(int key), void (*queue)(int key))
+{
+    int k, guard = 0;
+    while ((k = serial_key()) >= 0 && guard++ < 16) { if (is_break(k)) return 1; queue(k); }
+    last_kbd_us = (uint32_t)hal_micros();
+    while ((k = kbd_poll()) != 0 && guard++ < 32) { if (is_break(k)) return 1; queue(k); }
+    return 0;
 }
 
 int hal_kbd_key(void)
@@ -498,6 +512,43 @@ int hal_pf_erase(int page)
 }
 
 /* ------------------------------------------------------------------ */
+/* the code cache: code_cache_kb of flash just below the page file      */
+/* ------------------------------------------------------------------ */
+
+static uint32_t cc_bytes, cc_off;
+static int cc_latched;
+
+uint32_t hal_cc_size(void)
+{
+    if (!cc_latched) {
+        uint32_t want = (uint32_t)g_conf.code_cache_kb * 1024u & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+        uint32_t fw_end = ((uint32_t)((uintptr_t)&__flash_binary_end - XIP_BASE) + 2 * FLASH_SECTOR_SIZE - 1)
+                          & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+        cc_latched = 1;
+        if (fw_end > (uint32_t)PF_OFFSET) want = 0;
+        else if (want > (uint32_t)PF_OFFSET - fw_end) want = ((uint32_t)PF_OFFSET - fw_end) & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+        if (want < 16 * FLASH_SECTOR_SIZE) want = 0;          /* under 64 KB is not worth it */
+        cc_bytes = want;
+        cc_off = (uint32_t)PF_OFFSET - want;
+    }
+    return cc_bytes;
+}
+
+const uint8_t *hal_cc_base(void) { return hal_cc_size() ? (const uint8_t *)(XIP_BASE + cc_off) : 0; }
+
+int hal_cc_write(uint32_t off, const void *sector)
+{
+    uint32_t ints, a;
+    if (!hal_cc_size() || off % FLASH_SECTOR_SIZE || off + FLASH_SECTOR_SIZE > cc_bytes) return 0;
+    a = cc_off + off;
+    ints = save_and_disable_interrupts();
+    flash_range_erase(a, FLASH_SECTOR_SIZE);
+    flash_range_program(a, (const uint8_t *)sector, FLASH_SECTOR_SIZE);
+    restore_interrupts(ints);
+    return memcmp((const void *)(XIP_BASE + a), sector, FLASH_SECTOR_SIZE) == 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* firmware update                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -520,6 +571,13 @@ const char *hal_fw_variant(void)
     return FW_CHIP;
 #endif
 }
+
+/* found by `update file` in a .bin, to tell its version and board */
+#ifdef CALCIDE_SDBOOT
+const char hal_fw_id[] = "CALCIDE-FW-ID:v=" CALCIDE_VERSION ";b=" FW_CHIP "-sdboot;";
+#else
+const char hal_fw_id[] = "CALCIDE-FW-ID:v=" CALCIDE_VERSION ";b=" FW_CHIP ";";
+#endif
 
 #include "vfs.h"
 #include "hardware/structs/watchdog.h"

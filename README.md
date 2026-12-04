@@ -1,4 +1,4 @@
-# CalcIDE 0.64
+# CalcIDE 0.66
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -25,6 +25,16 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Web IDE](docs/web-ide.png)<br>The web IDE (0.5) | ![Packages](docs/pkg.png)<br>`pkg` (0.5) |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
+
+## New in 0.66: safer updates, more memory for programs, a game library, Wi-Fi tools
+
+- **`update` shows what's new** before it downloads anything (`update notes` shows it any time). Going back is now deliberate: `update file OLD.bin` reads the version inside the file and asks before installing an older one, even with `-y`; `--older` skips the question. It also asks before reinstalling the same version or one for another board. Every firmware now carries its version and board, so 0.66 and later can always tell. (0.65 was a test build; this is the next version after it, so `update` on a PicoCalc that says 0.65 offers it.)
+- **More memory with Wi-Fi off.** The Pico 2 W build kept 96 KB back from every program for Wi-Fi and HTTPS. It now keeps 16 KB while Wi-Fi is off and the program has no network calls, so programs get about 80 KB more. Both sizes are settings (`wifi_reserve_kb`, `wifi_off_reserve_kb`, in *System*).
+- **Programs run from flash.** `run` copied the whole `.cbc` into RAM. Now it is copied once into a code cache in flash (256 KB by default, `code_cache_kb`, takes effect after a restart; 0 turns it off) and runs from there, like `pf run`; only the data, heap and stack use RAM. An unchanged program is found again by its content, a changed one is stored again, and each copy is checked before it is used. `mem` shows the cache; `mem cache clear` empties it.
+- **A faster `malloc`.** Free blocks are kept in 56 lists by size and merged with both neighbours at once, so `malloc` and `free` no longer walk the heap. A benchmark of 300,000 mixed calls takes 66 ms instead of 147 ms on the PC build. `realloc` grows a block in place when it can.
+- **`pkg install game`**: `game.h` for games, with a 160×160 (or any size) double-buffered screen shown at 2× or more, sprites drawn from strings of colour digits, scrolling tile maps, box collisions, a 3×5 font, held keys (`g_key`, `g_pressed`) and sound effects that play while the game runs. `game` plays the example, **Starfall**. New built-ins behind it: `blit`, `blit8` and `keydown`.
+- **`pkg install wifitool`**: Wi-Fi debugging. `wifitool doctor` checks each step from the radio to HTTPS and says what to try; `status`, `scan` (with how crowded each channel is), `signal` (a live meter), `log FILE` (signal readings while you walk around), `ping` (loss and jitter, the gateway by default), `dns`, `port HOST PORT` and `speed URL`. New built-ins: `wifi_scan`, `wifi_info` and `dns_lookup`.
+- `show_stats` also shows the program's memory, the reserve and whether its code ran from flash.
 
 ## New in 0.64: a debugger, a C prompt, a C course, and twelve new packages
 
@@ -99,6 +109,8 @@ All of these are in the `settings` app, or can be set with `set KEY VALUE` / `ne
 | **Lock PIN** (`lock_pin`) | System | Asks for a PIN at power-on (even in safe mode), and when you type `lock`. 4–16 characters, kept as a hash. After 3 wrong tries it waits a little longer each time. Empty turns it off. |
 | **Script folders** (`script_path`) | System | Where typing `NAME` finds `NAME.sh`, after the current folder. Separate folders with `:`, e.g. `/bin:/scripts`. |
 | **Program memory** (`vm_mem_kb`) | System | The memory programs get, in KB. 0 (the default) means all free memory. |
+| **Wi-Fi reserve** (`wifi_reserve_kb`, `wifi_off_reserve_kb`) | System | Pico 2 W: memory kept back from programs for Wi-Fi and HTTPS: 96 KB while Wi-Fi is on or the program uses the network, 16 KB otherwise. |
+| **Code cache** (`code_cache_kb`) | System | Flash where programs are copied to run in place (256 KB; 0 = off). Takes effect after a restart. |
 | **Key repeat** (`key_repeat_delay`, `key_repeat_rate`) | Sound and keys | How long a key is held before it repeats (500 ms) and how fast it repeats (12 a second). A delay of 0 turns repeat off. |
 | **Key click** (`key_click`, `key_click_hz`, `key_click_ms`) | Sound and keys | A click on every key, with its pitch and length. |
 | **Join at boot** (`boot_join`) | Wireless | Connect to a saved Wi-Fi network at power-on. |
@@ -152,7 +164,7 @@ Holding Esc at power-on (safe mode) skips the Wi-Fi, clock and update steps, but
 
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
-These need the Pico 2 W firmware (`calcide-0.64-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+These need the Pico 2 W firmware (`calcide-0.66-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
 
 - **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
 - **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn` (0.51 adds seven more). [pkg/README.md](pkg/README.md) explains how to make one.
@@ -283,15 +295,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.64-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.64-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.64-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.64-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.64-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.64-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.64-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-0.66-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.66-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.66-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.66-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.66-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.66-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.66-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-0.64.zip` | Everything above plus the full source and documentation |
+| `calcide-0.66.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 
@@ -407,6 +419,9 @@ Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: fil
 | `max_files` | 4 | editor: files open at once (1–8) |
 | `vm_mem_kb` | 0 | memory for programs; 0 = all free memory |
 | `vm_stack_kb` | 32 | program stack |
+| `wifi_reserve_kb` | 96 | Pico 2 W: kept free for Wi-Fi/HTTPS while Wi-Fi is on or the program has network calls |
+| `wifi_off_reserve_kb` | 16 | the same when Wi-Fi is off and the program has none |
+| `code_cache_kb` | 256 | flash for running programs in place, 0 = off (after a restart) |
 | `history` | 32 | shell history lines (up to 200) |
 | `history_save` | 1 | keep the history in `/calcide/history.txt` (16 KB at most) |
 | `prompt` | `$p> ` | `$p` = current directory, `$g` = `>` |
@@ -463,7 +478,7 @@ Replacing an object writes the new copy first and switches the directory last, s
 | memory a program gets (auto) | ~400 KB | ~150 KB |
 | flash used by the firmware | 432 KB | 440 KB |
 
-The compiler, the editor buffer and the VM each allocate memory only while they run and free it on return, so each tool gets nearly all of RAM. `mem` shows the free heap and the largest free block. Compiling a small program takes about 70 KB, mostly the built-in library's declarations. Compiling the compiler itself takes about 300 KB natively, or about 330 KB of VM memory for the self-hosted version.
+The compiler, the editor buffer and the VM each allocate memory only while they run and free it on return, so each tool gets nearly all of RAM. `mem` shows the free heap, the largest free block, the reserve and the code cache. A program's code runs from flash (the code cache, or the page file with `pf run`), so only its data, heap and stack take RAM. On the Pico 2 W, 96 KB is kept back for Wi-Fi only while Wi-Fi is on or the program uses the network (16 KB otherwise). Compiling a small program takes about 70 KB, mostly the built-in library's declarations. Compiling the compiler itself takes about 300 KB natively, or about 330 KB of VM memory for the self-hosted version.
 
 ## Building
 
@@ -511,6 +526,7 @@ This runs 48 checks:
 - Scripted shell and editor sessions, including tabs, auto-close, `show_stats`, `selftest`, `play` and `gpio`, and history surviving a restart.
 - The host build simulates the GPIO pins and loops each UART back to itself, so programs can be tested off the device.
 - Networking against local servers: `wget` (plain, chunked, redirects, HTTPS with a test CA), the web file manager and wireless `xfer`.
+- 0.66: the new `malloc` under random `malloc`/`realloc`/`free` with every byte checked, the Wi-Fi reserve switching, the code cache (found again, replaced when changed, a damaged copy refused, turned off), `update notes` and `update file` with older, unknown and same versions, `blit`/`blit8` pixels read back from the framebuffer, `keydown`, and the `game` and `wifitool` packages.
 - 0.6 to 0.64: pipes and scripts, settings, cron (day lists, `on fail`, the log), `top`, `make`, `share`, `fm`, encryption, `fmt`, the debugger, the `c` prompt, `learn`, and the packages against local servers (an SMTP server for `mail`, `zip` files checked with Python's `zipfile`, a web page for `browse`).
 - 0.5: the clock against a fake NTP server (time zones, US summer time, C's `date_now`), `pkg` against a local repository (dependencies, upgrades, unsafe file names), `update` (checksum and size checks), the web IDE's compile, run, input and stop, and every package in `pkg/` compiling.
 

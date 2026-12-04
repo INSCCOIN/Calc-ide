@@ -69,6 +69,7 @@ add_executable(calcide
     src/vfs_drive.c
     src/pf.c
     src/vm.c
+    src/codecache.c
     src/splash.c
     src/sound.c
     src/selftest.c
@@ -169,6 +170,6 @@ endif()
 pico_enable_stdio_usb(calcide 1)
 pico_enable_stdio_uart(calcide 0)
 pico_set_program_name(calcide "CalcIDE")
-pico_set_program_version(calcide "0.64")
+pico_set_program_version(calcide "0.66")
 pico_set_program_description(calcide "On-device C IDE for the ClockworkPi PicoCalc")
 pico_add_extra_outputs(calcide)

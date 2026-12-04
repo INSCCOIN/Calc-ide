@@ -236,9 +236,11 @@ The list is kept in `/bin/pkg/index.txt`, and what's installed in `/bin/pkg/inst
 /> update
 This is CalcIDE 0.5 (rp2350w). Checking gh:INSCCOIN/Calc-ide/dist...
 CalcIDE 0.6 is available.
+What's new in CalcIDE 0.6:
+- ...
 Download it? (y/n) y
 [##############################] 950 KB 410 KB/s
-Downloaded and checked /bin/update/calcide-0.64-rp2350w.bin.
+Downloaded and checked /bin/update/calcide-0.66-rp2350w.bin.
 Install it now? CalcIDE restarts when it is done. (y/n) y
 writing 950 KB to spare flash...............
 Installing. Do not switch off; it restarts in about 20 s.
@@ -346,6 +348,9 @@ These are built in; no `#include` is needed. Handles are small numbers, a negati
 | `int http_get(char *url, char *path)` | Downloads a URL to a file. Returns the HTTP status (200 …) or a negative error. `gh:` URLs work. |
 | `int http_get_str(char *url, char *buf, int max)` | Downloads a URL into a string (cut to fit). Returns the length, or minus the HTTP status (for example -404), or a negative error. |
 | `int net_error(char *buf, int max)` | The text of the last network error. |
+| `int wifi_scan(char *buf, int max)` | Scans for networks. Each line of `buf` is `RSSI CHANNEL SECURE NAME`. Returns how many, or a negative error. |
+| `int wifi_info(char *ssid, int *v)` | The joined network (`ssid`, 33 bytes) and `v[0]` signal in dBm, `v[1]` address, `v[2]` gateway (as 32-bit numbers). Returns 1 if joined. It never joins by itself. |
+| `int dns_lookup(char *host, char *ip)` | Looks a name up; `ip` (16 bytes) gets `"a.b.c.d"`. Returns the time it took in ms, or a negative error. |
 
 A small example, which needs nothing but Wi-Fi:
 
@@ -394,7 +399,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.64-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.66-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".

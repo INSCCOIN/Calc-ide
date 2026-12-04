@@ -518,6 +518,7 @@ char *grow(char *buf, int *cap, int need)
     while (nc < need) nc = nc * 2;
     nb = malloc(nc);
     if (!nb) fatal("out of memory");
+    memset(nb, 0, nc);          /* padding in the output must not be left over memory */
     if (buf) {
         memcpy(nb, buf, *cap);
         free(buf);
@@ -4824,6 +4825,8 @@ int main(int argc, char **argv)
     strseg = malloc(scap);
     dcap = 1024;
     dataseg = malloc(dcap);
+    if (strseg) memset(strseg, 0, scap);
+    if (dataseg) memset(dataseg, 0, dcap);
     rcap = 256;
     relocs = (int *)malloc(rcap * 4);
     lcap = 512;

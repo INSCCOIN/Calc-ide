@@ -40,7 +40,7 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `battery` | Battery level in percent with a bar graph, and whether it is charging (read from the keyboard controller). |
 | `shutdown [N]` | Power off, after N seconds if given. Any key cancels the countdown. The keyboard controller cuts power a few seconds after the request. |
 | `reset [N]`, `restart [N]` | Restart the device, after N seconds if given. |
-| `mem`, `free` | Total SRAM, free heap, largest free block, and the memory programs will get. |
+| `mem`, `free` | Total SRAM, free heap, largest free block, the memory programs will get, the memory kept back (the Wi-Fi reserve), and the code cache. `mem cache clear` empties the code cache. |
 | `uptime` | Time since boot. |
 | `version`, `ver` | CalcIDE and compiler version, chip and build date. |
 | `calcfetch` | System information beside a calculator logo, in the style of fastfetch: OS, chip and clock, uptime, display, memory, disk, mounted drives, page file, battery, temperature, sound, and the 16 colours. |
@@ -371,7 +371,8 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `pkg update` / `pkg upgrade [NAME]` | Re-reads the package list (and shows which packages have updates) / installs the newer versions. |
 | `update` | Checks for new CalcIDE firmware, asks, downloads it, checks its SHA-256 and installs it. The `.uf2` build flashes itself and restarts. The SD boot build replaces its `.bin` in the launcher's apps folder. |
 | `update check` / `update -y` | Only reports whether there is a newer version / installs without asking. |
-| `update file X.bin` | Installs a firmware `.bin` from the SD card. This works on every board, even without Wi-Fi. |
+| `update notes` | What's new in the newest version. `update` shows the same before it asks to download. |
+| `update file X.bin [--older]` | Installs a firmware `.bin` from the SD card. This works on every board, even without Wi-Fi. It says which version and board the file is for, and asks before installing an older version (even with `-y`; `--older` skips that question), the same version again, or a build for another board. One for another chip is refused. |
 | `update rollback` | Go back to the firmware kept in `/bin/update/previous.bin` by the last update. A new firmware that fails to start 3 times is rolled back automatically. |
 
 ## Date and time

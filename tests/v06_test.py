@@ -93,7 +93,7 @@ def test_rollback(work):
     cur = os.path.join(work, "running.bin")
     flashed = os.path.join(work, "flashed.bin")
     open(cur, "wb").write(b"OLD FIRMWARE" * 100)
-    open(os.path.join(sd, "new.bin"), "wb").write(b"NEW FIRMWARE" * 100)
+    open(os.path.join(sd, "new.bin"), "wb").write(b"NEW FIRMWARE" * 100 + b"CALCIDE-FW-ID:v=99.0;b=pc;")
     env = {"CALCIDE_FW_CURRENT": cur, "CALCIDE_FW_OUT": flashed, "CALCIDE_PF": os.path.join(sd, "pf.bin")}
     rc, out = env_run(sd, "update file /new.bin\ny\n", env)
     prev = os.path.join(sd, "bin", "update", "previous.bin")

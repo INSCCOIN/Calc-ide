@@ -22,6 +22,7 @@
 #include "vfs.h"
 #include "hal.h"
 #include "pf.h"
+#include "codecache.h"
 #include "vm.h"
 #include "cc.h"
 #include "editor.h"
@@ -681,12 +682,23 @@ static int c_sync(int argc, char **argv)
 static int c_mem(int argc, char **argv)
 {
     size_t tot = hal_ram_total(), fr = hal_ram_free(), lg = hal_ram_largest();
+    uint32_t rsv = vm_reserve_kb(0, 0), csz, cused, ccount;
+    if (argc >= 3 && !strcmp(argv[1], "cache") && !strcmp(argv[2], "clear")) {
+        con_puts(cc_clear() ? "code cache cleared\n" : "the code cache is off\n");
+        return 0;
+    }
     con_printf("SRAM total    %4u KB\n", (unsigned)(tot / 1024));
     con_printf("heap free     %4u KB\n", (unsigned)(fr / 1024));
     con_printf("largest block %4u KB\n", (unsigned)(lg / 1024));
     con_printf("for programs  %4u KB%s\n",
-               (unsigned)(g_conf.vm_mem_kb ? (unsigned)g_conf.vm_mem_kb : (unsigned)(lg > 24 * 1024 ? (lg - 16 * 1024) / 1024 : 0)),
+               (unsigned)(g_conf.vm_mem_kb ? (unsigned)g_conf.vm_mem_kb : (unsigned)(lg > (rsv + 8) * 1024 ? lg / 1024 - rsv : 0)),
                g_conf.vm_mem_kb ? "" : " (auto)");
+    con_printf("reserve       %4u KB%s\n", (unsigned)rsv,
+               rsv == (uint32_t)g_conf.wifi_reserve_kb && rsv != 16 ? " (Wi-Fi on)" : "");
+    cc_info(&csz, &cused, &ccount);
+    if (csz) con_printf("code cache    %4u KB flash, %u KB in use, %u program%s\n", (unsigned)(csz / 1024),
+                        (unsigned)(cused / 1024), (unsigned)ccount, ccount == 1 ? "" : "s");
+    else con_puts("code cache    off\n");
     return 0;
 }
 
@@ -702,6 +714,10 @@ static int c_version(int argc, char **argv)
     con_printf("CalcIDE %s - on-device C IDE for the PicoCalc\n", CALCIDE_VERSION);
     con_printf("Tiny-C compiler %s, bytecode v2, self-hosting\n", CALCIDE_VERSION);
     con_printf("chip %s, built %s\n", hal_chip(), __DATE__);
+    {   /* the board tag update file checks; using it here also keeps it in the image */
+        const char *b = strstr(hal_fw_id, ";b=");
+        if (b) con_printf("firmware build %.*s\n", (int)strcspn(b + 3, ";"), b + 3);
+    }
     return 0;
 }
 
@@ -1409,8 +1425,10 @@ static int run_program(const char *path, int argc, char **argv)
     if (g_conf.show_stats) {
         con_set_fg(8);
         if (con_x() != 0) con_putc('\n');
-        con_printf("[%u instr, %u ms, heap %u KB, stack %u B, exit %d]\n", (unsigned)vm_last.instructions,
-                   (unsigned)vm_last.ms, (unsigned)((vm_last.heap_peak + 1023) / 1024), (unsigned)vm_last.stack_peak, rc);
+        con_printf("[%u instr, %u ms, memory %u KB, heap %u KB, stack %u B, reserve %u KB%s, exit %d]\n",
+                   (unsigned)vm_last.instructions, (unsigned)vm_last.ms, (unsigned)(vm_last.mem_size / 1024),
+                   (unsigned)((vm_last.heap_peak + 1023) / 1024), (unsigned)vm_last.stack_peak,
+                   (unsigned)vm_last.reserve_kb, vm_last.from_flash ? ", code in flash" : "", rc);
         con_default_color();
     } else if (rc != 0) con_printf("[exit code %d]\n", rc);
     return rc;
@@ -1794,7 +1812,7 @@ static const Cmd cmds[] = {
     {"mkimg", c_mkimg, "mkimg FILE.img MB [LABEL]", "create a blank FAT disk image"},
     {"calcfetch", c_calcfetch, "calcfetch", "system information with a logo (like fastfetch)"},
     {"sync", c_sync, "sync", "flush file system buffers"},
-    {"mem", c_mem, "mem", "free SRAM and the largest block"},
+    {"mem", c_mem, "mem [cache clear]", "free SRAM and the largest block"},
     {"free", c_mem, "free", "same as mem"},
     {"uptime", c_uptime, "uptime", "time since boot"},
     {"version", c_version, "version", "environment and compiler version"},

@@ -67,7 +67,9 @@ static int ask_yes(const char *q)
     return k == 'y' || k == 'Y';
 }
 
-typedef struct { char version[16]; char name[96]; uint32_t size; char sha[65]; char notes[160]; } Latest;
+typedef struct { char version[16]; char name[96]; uint32_t size; char sha[65]; char notes[160]; char *more; } Latest;
+/* more: the "note" lines (0.66+), one per line, malloc'd; free_latest frees it */
+static void free_latest(Latest *L) { free(L->more); L->more = 0; }
 
 static int read_latest(Latest *L, char *err, int errlen)
 {
@@ -83,6 +85,13 @@ static int read_latest(Latest *L, char *err, int errlen)
         if (next) *next++ = 0;
         if (sscanf(line, "version %15s", L->version) == 1) continue;
         if (!strncmp(line, "notes ", 6)) { snprintf(L->notes, sizeof L->notes, "%s", line + 6); continue; }
+        if (!strncmp(line, "note ", 5) || !strcmp(line, "note")) {
+            const char *t = line[4] ? line + 5 : "";
+            size_t have = L->more ? strlen(L->more) : 0, add = strlen(t) + 2;
+            char *m = (char *)realloc(L->more, have + add);
+            if (m) { snprintf(m + have, add, "%s\n", t); L->more = m; }
+            continue;
+        }
         if (sscanf(line, "file %99s %95s %lu %64s", v, n, &sz, sha) == 4 && !strcmp(v, var)) {
             snprintf(L->name, sizeof L->name, "%s", n);
             L->size = (uint32_t)sz;
@@ -90,7 +99,109 @@ static int read_latest(Latest *L, char *err, int errlen)
         }
     }
     free(txt);
-    if (!L->version[0]) { snprintf(err, (size_t)errlen, "%.100s is not an update list", url); return 0; }
+    if (!L->version[0]) { free_latest(L); snprintf(err, (size_t)errlen, "%.100s is not an update list", url); return 0; }
+    return 1;
+}
+
+/* the release notes, a screen at a time */
+static void show_notes(const Latest *L)
+{
+    const char *p = L->more;
+    int rows = 0;
+    con_set_fg(14);
+    con_printf("What's new in CalcIDE %s:\n", L->version);
+    con_default_color();
+    if (!p || !*p) { con_printf("  %s\n", L->notes[0] ? L->notes : "(no notes)"); return; }
+    while (*p) {
+        const char *e = strchr(p, '\n');
+        int n = e ? (int)(e - p) : (int)strlen(p);
+        con_printf("%.*s\n", n, p);
+        p += n + (e ? 1 : 0);
+        if (++rows >= con_rows() - 3 && *p) {
+            int k;
+            con_puts("-- more (any key, q stops) --");
+            con_flush();
+            k = con_getkey();
+            con_puts("\r                             \r");
+            if (k == 'q' || k == KEY_ESC) break;
+            rows = 0;
+        }
+    }
+}
+
+/* version and board of a firmware file, from its CALCIDE-FW-ID tag
+ * (images before 0.66 have none: 0) */
+static int fw_file_id(const char *path, char *version, char *board)
+{
+    static const char tag[] = "CALCIDE-FW-ID:";
+    vfile *f = vfs_open(path, "r");
+    uint8_t *buf;
+    int n, keep = 0, found = 0;
+    version[0] = board[0] = 0;
+    if (!f) return 0;
+    if (!(buf = (uint8_t *)malloc(4096 + 64))) { vfs_close(f); return 0; }
+    while (!found && (n = vfs_read(f, buf + keep, 4096)) > 0) {
+        int i, tot = keep + n;
+        for (i = 0; i + 14 + 40 <= tot || (i + 14 <= tot && n < 4096); i++) {
+            if (buf[i] == 'C' && !memcmp(buf + i, tag, 14) && buf[i + 14] == 'v' && buf[i + 15] == '=') {
+                char t[48];
+                int j, m = tot - i - 16 < 47 ? tot - i - 16 : 47;
+                for (j = 0; j < m && buf[i + 16 + j] >= 32 && buf[i + 16 + j] < 127; j++) t[j] = (char)buf[i + 16 + j];
+                t[j] = 0;
+                if (sscanf(t, "%15[^;];b=%31[^;]", version, board) >= 1) found = 1;
+                break;
+            }
+        }
+        keep = tot < 64 ? tot : 64;
+        memmove(buf, buf + tot - keep, (size_t)keep);
+    }
+    vfs_close(f);
+    free(buf);
+    return found;
+}
+
+/* a board name without "-sdboot" */
+static void base_board(const char *b, char *out)
+{
+    const char *d = strstr(b, "-sdboot");
+    snprintf(out, 32, "%.*s", d ? (int)(d - b) : 31, b);
+}
+
+/* update file: say what the file is and ask before going back or sideways.
+ * 1 = go ahead */
+static int file_ok(const char *path, int yes, int older_ok)
+{
+    char v[16], b[32], mine[32], theirs[32];
+    int known = fw_file_id(path, v, b);
+    base_board(hal_fw_variant(), mine);
+    if (!known) {
+        con_puts("This firmware does not say its version (it is older than 0.66, or not CalcIDE).\n");
+        if (older_ok) return 1;
+        if (!ask_yes("It may be older than this one. Install it anyway?")) return 0;
+        return 1;
+    }
+    base_board(b, theirs);
+    con_printf("The file is CalcIDE %s for the %s. This is %s on the %s.\n", v, b, CALCIDE_VERSION, hal_fw_variant());
+    if (strcmp(theirs, mine) && strcmp(mine, "pc")) {
+        con_set_fg(12);
+        con_printf("It is made for another board (%s, not %s).\n", theirs, mine);
+        con_default_color();
+        if (strncmp(theirs, mine, 6)) { con_puts("update: it cannot run on this chip; not installed\n"); return 0; }
+        con_puts(strstr(mine, "w") ? "Without the W build, Wi-Fi does not work.\n" : "The W build needs a Pico 2 W.\n");
+        if (!ask_yes("Install it anyway?")) return 0;
+    }
+    if (version_newer(CALCIDE_VERSION, v)) {
+        con_set_fg(11);
+        con_printf("%s is OLDER than this firmware (%s). Your files and settings stay,\n"
+                   "but features added since %s are gone until you update again.\n", v, CALCIDE_VERSION, v);
+        con_default_color();
+        if (older_ok) return 1;
+        return ask_yes("Go back to the older version?");      /* even with -y */
+    }
+    if (!version_newer(v, CALCIDE_VERSION)) {
+        con_printf("That is the version you have.\n");
+        return yes || ask_yes("Install it again?");
+    }
     return 1;
 }
 
@@ -256,6 +367,7 @@ void update_boot_notice(void)
     char err[160];
     Latest L;
     if (!read_latest(&L, err, sizeof err)) return;
+    free_latest(&L);
     if (!version_newer(L.version, CALCIDE_VERSION) || !L.name[0]) return;
     con_set_fg(11);
     con_printf("CalcIDE %s is available. Type 'update' to install it.\n", L.version);
@@ -314,16 +426,19 @@ int c_update(int argc, char **argv)
 {
     char err[160], path[VFS_PATH];
     Latest L;
-    int yes = 0, check = 0, back = 0, i;
+    int yes = 0, check = 0, back = 0, notes = 0, older = 0, i;
     const char *file = 0;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-y")) yes = 1;
         else if (!strcmp(argv[i], "check")) check = 1;
+        else if (!strcmp(argv[i], "notes")) notes = 1;
+        else if (!strcmp(argv[i], "--older")) older = 1;
         else if (!strcmp(argv[i], "file") && i + 1 < argc) file = argv[++i];
         else if (!strcmp(argv[i], "rollback") || !strcmp(argv[i], "--rollback")) back = 1;
         else {
-            con_puts("usage: update [check] [-y] | update file FIRMWARE.bin | update rollback\n"
-                     "  checks for new CalcIDE firmware, downloads and installs it;\n"
+            con_puts("usage: update [check|notes] [-y] | update file FIRMWARE.bin [--older] | update rollback\n"
+                     "  checks for new CalcIDE firmware, shows what is new, downloads and installs it;\n"
+                     "  file installs a .bin from the SD card (an older one only after asking);\n"
                      "  rollback goes back to the firmware before the last update\n");
             return 1;
         }
@@ -334,20 +449,26 @@ int c_update(int argc, char **argv)
     }
     if (file) {
         if (!vfs_resolve(file, path) || !vfs_stat(path, 0, 0)) { con_printf("update: no such file: %s\n", file); return 1; }
+        if (!file_ok(path, yes, older)) { con_puts("Not installed.\n"); return 0; }
         return install(path, yes);
     }
     if (!net_supported()) { con_printf("update: %s\n  (copy a .bin to the SD card and use: update file NAME.bin)\n", net_strerror(NET_ENOTSUP)); return 1; }
     con_printf("This is CalcIDE %s (%s). Checking %s...\n", CALCIDE_VERSION, hal_fw_variant(), g_net.update_url);
     con_flush();
     if (!read_latest(&L, err, sizeof err)) { con_printf("update: %s\n", err); return 1; }
+    if (notes) { show_notes(&L); free_latest(&L); return 0; }
     if (!version_newer(L.version, CALCIDE_VERSION)) {
         con_printf("You have the newest version (%s).\n", L.version);
+        if (version_newer(CALCIDE_VERSION, L.version))
+            con_printf("(The server offers %s, which is older; to go back use: update file NAME.bin)\n", L.version);
+        free_latest(&L);
         return 0;
     }
     con_printf("CalcIDE %s is available.\n", L.version);
-    if (L.notes[0]) con_printf("  %s\n", L.notes);
+    if (check) { if (L.notes[0]) con_printf("  %s\n", L.notes); con_puts("(update notes: what's new)\n"); free_latest(&L); return 0; }
+    show_notes(&L);
+    free_latest(&L);
     if (!L.name[0]) { con_printf("update: there is no %s build in the list\n", hal_fw_variant()); return 1; }
-    if (check) return 0;
     if (!yes && !ask_yes("Download it?")) return 0;
     vfs_mkdir("/bin");
     vfs_mkdir(UPD_DIR);

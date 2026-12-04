@@ -115,7 +115,12 @@ def main():
 
     # 0.6: pipes, scripts, settings, rollback, mqtt
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v06_test.py")], capture_output=True, timeout=400)
-    report(r.returncode == 0, "0.6-0.64: pipes, scripts, settings, mqtt, cron, top, make, share, fm, encrypt, notify, ha, rss, debug, c, learn, packages", (r.stdout + r.stderr).decode()[-3000:])
+    report(r.returncode == 0, "0.6-0.64 (and 0.66 update safety): pipes, scripts, settings, mqtt, cron, top, make, share, fm, encrypt, notify, ha, rss, debug, c, learn, packages", (r.stdout + r.stderr).decode()[-3000:])
+
+    # 0.66: malloc, the Wi-Fi reserve, the code cache, update notes/older firmware, game, wifitool
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v066_test.py")], capture_output=True, timeout=600)
+    report(r.returncode == 0, "0.66: malloc, Wi-Fi reserve, code cache, update notes and older firmware, blit/keydown, game, wifitool",
+           (r.stdout + r.stderr).decode()[-3000:])
 
     # every song's channels are the same length
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "songcheck.py")] +

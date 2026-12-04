@@ -4,8 +4,15 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=0.64
-NOTES="debug, a C prompt (c), learn, fmt, fm marks, cron day lists and events, httpd status page; packages: units, hexedit, ui, vault, calendar, mail, basic, db, zip, unzip, browse"
+V=0.66
+NOTES="update shows notes and guards older firmware, 80 KB more memory with Wi-Fi off, programs run from flash, faster malloc; packages: game, wifitool"
+# longer notes, shown by update before it downloads ("note" lines)
+MORE="- update shows what's new first; update file asks before going back to an older version (--older)
+- Wi-Fi off: programs get about 80 KB more (Settings > System > Wi-Fi reserve)
+- programs run from a code cache in flash, so their code takes no RAM (mem; code_cache_kb)
+- malloc/free are much faster and fragment less
+- pkg install game: sprites, tile maps, double buffering, held keys, sound; plays Starfall
+- pkg install wifitool: Wi-Fi doctor, scan, signal meter and log, ping, dns, port, speed"
 mkdir -p dist
 build() {   # dir board sdboot
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCALCIDE_SDBOOT="$3" -DCMAKE_BUILD_TYPE=Release >/dev/null
@@ -32,6 +39,7 @@ cp build-pico/calcide.bin         dist/calcide-$V-rp2040.bin
     echo "# CalcIDE firmware for the update command (made by tools/make_dist.sh)"
     echo "version $V"
     echo "notes $NOTES"
+    printf '%s\n' "$MORE" | sed 's/^/note /'
     for v in rp2350w rp2350 rp2040 rp2350w-sdboot rp2350-sdboot rp2040-sdboot; do
         f=calcide-$V-$v.bin
         echo "file $v $f $(wc -c < dist/$f | tr -d ' ') $(sha256sum dist/$f | cut -d' ' -f1)"

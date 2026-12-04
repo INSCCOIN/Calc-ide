@@ -7,7 +7,7 @@ LDLIBS  += -lm
 B        = build-host
 
 CORE = src/crypt.c platform/picocalc/fonts.c src/console.c src/lineedit.c src/config.c src/vfs_common.c src/vfs_drive.c src/pf.c src/splash.c src/sound.c src/selftest.c \
-       src/vm.c src/ccport.c src/wallclock.c
+       src/vm.c src/codecache.c src/ccport.c src/wallclock.c
 POSIX = platform/posix/hal_posix.c platform/posix/vfs_posix.c platform/posix/diskio_posix.c $(FFOBJ) $(NET) $(TLSLIB)
 FFOBJ = $(B)/ff.o $(B)/ffunicode.o
 NET   = src/net_common.c src/netcfg.c src/tls.c src/http.c src/netvm.c src/sntp.c platform/posix/net_posix.c
