@@ -64,13 +64,6 @@ desc: Find the way out of mazes that grow level by level
 files: maze.c
 run: maze.c
 
-name: mcmd
-version: 1.0
-desc: MCMD: a DOS environment (FreeDOS + FreeCOM) for .COM/.EXE programs, RP2350
-files: README.txt command.sh mcmd.keys settings.txt dos/AUTOEXEC.BAT dos/COMMAND.COM dos/COPYING dos/FDCONFIG.SYS dos/KERNL86.SYS dos/MCMD.ASM dos/MCMD.COM dos/SOURCES.TXT
-chip: rp2350
-data: mcmd.keys
-
 name: mines
 version: 1.0
 desc: Find the hidden mines from the numbers around them

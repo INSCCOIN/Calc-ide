@@ -1,4 +1,0 @@
-version: 1.0
-desc: MCMD: a DOS environment (FreeDOS + FreeCOM) for .COM/.EXE programs, RP2350
-chip: rp2350
-data: mcmd.keys

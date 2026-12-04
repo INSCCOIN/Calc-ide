@@ -98,13 +98,6 @@ Installed with `pkg install NAME`.
 | ![hexedit](hexedit.png)<br>`hexedit hello.c`, after `/printf` | ![mines](mines.png)<br>`mines` |
 | ![notes](notes.png)<br>`notes` | ![timer](timer.png)<br>`timer 5m` |
 
-## MCMD, the DOS environment (0.65)
-
-FreeDOS in package `mcmd` (Pico 2 / Pico 2 W): `ver`, `MCMD` (the status
-program) and `dir /w` on drive C:, the SD folder `/dos`.
-
-![MCMD](mcmd.png)
-
 ## The web IDE (0.5)
 
 The file manager in a browser, and a program edited in the browser and run on

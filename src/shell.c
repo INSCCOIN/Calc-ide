@@ -34,7 +34,6 @@
 #include "selftest.h"
 #include <string.h>
 #include <stdlib.h>
-#include "mcmd/mcmd.h"
 #include <stdio.h>
 #include <ctype.h>
 #include <strings.h>
@@ -1818,7 +1817,6 @@ static const Cmd cmds[] = {
     {"httpd", c_httpd, "httpd [PORT]", "web file manager and web IDE, PIN protected"},
     {"date", c_date, "date [sync|set DATE TIME|zone H [us|eu]|utc]", "the date and time (set from the network)"},
     {"pkg", c_pkg, "pkg list|search|info|install|remove|update|upgrade", "install programs from the package repository"},
-    {"mcmd", c_mcmd, "mcmd [status|setup|test|reset]", "DOS environment: FreeDOS on drive C: (package mcmd, RP2350)"},
     {"update", c_update, "update [check] [-y] | update file X.bin", "download and install new CalcIDE firmware"},
     {"gpio", c_gpio, "gpio PIN [in|out|up|down|0|1]", "read or set a free GPIO pin"},
     {"selftest", c_selftest, "selftest [quick] [flash]", "check memory, SD, flash, compiler, sensors, screen, keys, sound"},

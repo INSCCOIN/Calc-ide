@@ -29,7 +29,6 @@ pkg/
 
    - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/NAME.cbc`, so typing `NAME` runs it.
    - `needs:` (optional): packages to install first, separated by spaces.
-   - `chip:` (optional): `rp2350` or `rp2040` if the package only works on that chip. `pkg install` refuses it on the other one. See [`mcmd`](mcmd/).
    - `data:` (optional): files that belong to the user once installed (up to 4, separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
 4. Check that it compiles on the PC build:
 
@@ -62,8 +61,6 @@ Besides a program, a package can bring:
   Retain   | keep | bool          | 0    | keep the last message
   Units    | unit | choice c,f    | c    | Celsius or Fahrenheit
   ```
-
-  More types: `step 128,256,384,512` picks from a list with Left/Right (like `choice`); `folder` opens a folder picker (Enter opens a folder, Left goes up, Space chooses it); `info` is a read-only row and `action` a button (Enter, after a yes/no). `info` and `action` rows are answered by the firmware, so they only work for packages built into it, like [`mcmd`](mcmd/settings.txt).
 
   Values are saved in `/bin/settings/NAME.cfg` as `key value` lines. A C program reads that file itself (see [`mqtt`](mqtt/mqtt.c)); a script uses `setting NAME KEY`, which gives the default from `settings.txt` until the value is changed.
 - **Themes.** Every `NAME.theme` is copied to `/bin/themes`, and `theme NAME` (or the *Theme* line in `settings display`) uses it. A theme is `key = colour` lines for the colour settings only: `fg`, `bg`, `editor_fg`, `editor_bg`, `status_fg`, `status_bg` and the `*_color` keys. See [`theme-ocean`](theme-ocean/).

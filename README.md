@@ -1,4 +1,4 @@
-# CalcIDE 0.65
+# CalcIDE 0.64
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -13,7 +13,6 @@ CalcIDE builds on these projects:
 | [raspberrypi/pico-sdk](https://github.com/raspberrypi/pico-sdk) | The SDK the firmware is built on (BSD-3-Clause). |
 | [FatFs by ChaN](https://elm-chan.org/fsw/ff/), via [zephyrproject-rtos/fatfs](https://github.com/zephyrproject-rtos/fatfs) | The FAT12/16/32 and exFAT file system with long file names (FatFs licence, in `lib/fatfs`). |
 | [dhepper/font8x8](https://github.com/dhepper/font8x8) | The IBM PC style 8×8 glyphs behind the 8×10 MS-DOS font (public domain). |
-| [FreeDOS](https://www.freedos.org/) kernel and [FreeCOM](https://github.com/FDOS/freecom) | DOS inside the `mcmd` package (GNU GPL v2, shipped unchanged as binaries; sources in `pkg/mcmd/dos/SOURCES.TXT`). |
 | X11 misc-fixed `5x8` by Markus Kuhn | The glyphs behind the 5×10 font for 64-column mode (public domain). |
 
 Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the editor, the console, the page file and the tests. It is MIT licensed, like CalcOS.
@@ -26,19 +25,6 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Web IDE](docs/web-ide.png)<br>The web IDE (0.5) | ![Packages](docs/pkg.png)<br>`pkg` (0.5) |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
-
-## New in 0.65: MCMD, a DOS environment (package `mcmd`, Pico 2 / Pico 2 W)
-
-- **`pkg install mcmd`**, then **`mcmd`** (or `command`): an emulated 8086/80186 PC running the FreeDOS kernel and FreeCOM, a COMMAND.COM-compatible prompt. It runs period .COM and .EXE programs. `DIR`, `TYPE`, `COPY`, `DEL`, `REN`, `MKDIR`, batch files and `AUTOEXEC.BAT` all work. **Ctrl+Esc** (or `MCMD EXIT`) goes back to Calc-IDE.
-- **RP2350 only.** The package will not install on an RP2040, and `mcmd` there says why. The emulator is in the RP2350 firmware; installing the package unlocks it and brings the FreeDOS files (GPL; the source links are in `dos/SOURCES.TXT`).
-- **Memory from the PSRAM.** The PC's RAM is 256 KB of the PicoCalc's 8 MB PSRAM by default (128, 256, 384 or 512 KB, a setting), behind an SRAM cache whose size is also a setting (0 turns it off). The SD card and the page file are never used as memory.
-- **Drive C: is an SD folder** (`/dos` by default). DOS sees it as a FAT16 hard disk; long names show as 8.3 aliases. What DOS changes is written back to the folder when you leave MCMD.
-- **CGA on the 320×320 panel**: 40×25 text with the 8×10 font, 80×25 text with the narrow font or as a 40-column window that follows the cursor (a setting; Shift+Left/Right pans), and 320×200 and 640×200 graphics.
-- **`mcmd status`** (and `MCMD` inside DOS): the PSRAM found, the RAM claimed, DOS's free memory, the cache, drive C: and the display. `mcmd test` tests the PSRAM; `mcmd setup` copies the FreeDOS files to C: again.
-- **`settings mcmd`**: live PSRAM and DOS memory rows, step pickers for the RAM and cache sizes, a folder picker for C:, the 80-column mode, a speed limit (full, 4.77, 8 or 12 MHz), and buttons to test the PSRAM, reset the settings and rebuild C:'s system files. Keys can be remapped in `/bin/settings/mcmd.keys`.
-- **For package makers**: `pkg.txt` takes `chip: rp2350`; `settings.txt` has new types `info`, `action`, `folder` and `step a,b,c` (see [pkg/README.md](pkg/README.md)).
-
-The PSRAM is reached through PIO on GP20 (CS), GP21 (SCK) and GP2-GP5 (data). It has not been tested on a real PicoCalc yet; if `mcmd status` says the PSRAM is not found, please report it.
 
 ## New in 0.64: a debugger, a C prompt, a C course, and twelve new packages
 
@@ -166,7 +152,7 @@ Holding Esc at power-on (safe mode) skips the Wi-Fi, clock and update steps, but
 
 ## New in 0.5: web IDE, packages, updates over Wi-Fi, network clock
 
-These need the Pico 2 W firmware (`calcide-0.65-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
+These need the Pico 2 W firmware (`calcide-0.64-rp2350w.uf2`) and Wi-Fi. Details are in **[WIRELESS.md](WIRELESS.md)**.
 
 - **Web IDE:** `httpd` now also gives you an IDE in the browser. Click **Code** next to a `.c` file to get an editor with line numbers. **Compile** shows the errors and jumps to the first one, and **Run** starts the program on the PicoCalc. Its output appears in the browser, and you can type input to it there. **Stop** works like the break key.
 - **Package manager:** `pkg list`, `pkg install snake`, `pkg remove snake`, `pkg update`, `pkg upgrade`, `pkg search WORD`, `pkg info NAME`. Packages come from the [`pkg/`](pkg/) folder of this repository and install to `/pkg/NAME/`. A package with a main program is compiled to `/bin/NAME.cbc`, so you start it by typing its name. The first packages are `snake`, `bigclock`, `weather` and `rpn` (0.51 adds seven more). [pkg/README.md](pkg/README.md) explains how to make one.
@@ -297,15 +283,15 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-0.65-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
-| `calcide-0.65-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
-| `calcide-0.65-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
-| `calcide-0.65-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
-| `calcide-0.65-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
-| `calcide-0.65-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
-| `calcide-0.65-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-0.64-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi), stand-alone, **with networking** |
+| `calcide-0.64-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), stand-alone, no networking |
+| `calcide-0.64-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico / Pico W** (RP2040), stand-alone, no networking |
+| `calcide-0.64-rp2350w-sdboot.bin` | Pico 2 W app for the PicoCalc **SD boot launcher** (`pico_multi_booter`) |
+| `calcide-0.64-rp2350-sdboot.bin` | RP2350 app for the SD boot launcher |
+| `calcide-0.64-rp2040-sdboot.bin` | RP2040 app for the SD boot launcher |
+| `calcide-0.64-rp2350w.bin`, `-rp2350.bin`, `-rp2040.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-0.65.zip` | Everything above plus the full source and documentation |
+| `calcide-0.64.zip` | Everything above plus the full source and documentation |
 
 **Stand-alone:** hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, the `bootsel` command does the same without opening the case.
 
@@ -525,7 +511,7 @@ This runs 48 checks:
 - Scripted shell and editor sessions, including tabs, auto-close, `show_stats`, `selftest`, `play` and `gpio`, and history surviving a restart.
 - The host build simulates the GPIO pins and loops each UART back to itself, so programs can be tested off the device.
 - Networking against local servers: `wget` (plain, chunked, redirects, HTTPS with a test CA), the web file manager and wireless `xfer`.
-- 0.6 to 0.65: pipes and scripts, settings, cron (day lists, `on fail`, the log), `top`, `make`, `share`, `fm`, encryption, `fmt`, the debugger, the `c` prompt, `learn`, and the packages against local servers (an SMTP server for `mail`, `zip` files checked with Python's `zipfile`, a web page for `browse`), and MCMD: the package install with its RP2350 check, FreeDOS booting, DIR/TYPE/COPY/DEL/REN/MKDIR and batch files on the C: folder (checked on the SD side after exit), the key map, and test .COM programs for the CPU, BIOS, DOS file calls and CGA graphics.
+- 0.6 to 0.64: pipes and scripts, settings, cron (day lists, `on fail`, the log), `top`, `make`, `share`, `fm`, encryption, `fmt`, the debugger, the `c` prompt, `learn`, and the packages against local servers (an SMTP server for `mail`, `zip` files checked with Python's `zipfile`, a web page for `browse`).
 - 0.5: the clock against a fake NTP server (time zones, US summer time, C's `date_now`), `pkg` against a local repository (dependencies, upgrades, unsafe file names), `update` (checksum and size checks), the web IDE's compile, run, input and stop, and every package in `pkg/` compiling.
 
 The error recovery was also fuzzed during development with 1,600 randomly broken programs, with no crashes or hangs. On 120 of them, the native and self-hosted compilers gave identical messages.

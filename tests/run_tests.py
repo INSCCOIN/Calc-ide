@@ -114,8 +114,8 @@ def main():
     report(r.returncode == 0, "0.5: date/NTP, pkg, update, web IDE", (r.stdout + r.stderr).decode()[-3000:])
 
     # 0.6: pipes, scripts, settings, rollback, mqtt
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v06_test.py")], capture_output=True, timeout=900)
-    report(r.returncode == 0, "0.6-0.65: pipes, scripts, settings, mqtt, cron, top, make, share, fm, encrypt, notify, ha, rss, debug, c, learn, packages, mcmd (DOS)", (r.stdout + r.stderr).decode()[-3000:])
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v06_test.py")], capture_output=True, timeout=400)
+    report(r.returncode == 0, "0.6-0.64: pipes, scripts, settings, mqtt, cron, top, make, share, fm, encrypt, notify, ha, rss, debug, c, learn, packages", (r.stdout + r.stderr).decode()[-3000:])
 
     # every song's channels are the same length
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "songcheck.py")] +
