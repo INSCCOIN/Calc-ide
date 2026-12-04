@@ -27,6 +27,7 @@ Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico
 - [update: new firmware over Wi-Fi](#update-new-firmware-over-wi-fi)
 - [date: the network clock](#date-the-network-clock)
 - [xfer wifi: wireless file transfer](#xfer-wifi-wireless-file-transfer)
+- [Network packages](#network-packages)
 - [Networking from C](#networking-from-c)
 - [Security notes](#security-notes)
 - [Limits](#limits)
@@ -181,6 +182,8 @@ Open that address in a browser on any phone, tablet or computer on the same netw
 
 The PicoCalc's screen shows each upload and change. Press any key on the PicoCalc to stop the server. `httpd 8080` uses another port; the usual one is `httpd_port`.
 
+**The status page** (0.64): `http://ADDRESS/status` shows the battery, uptime, clock, memory, SD card, Wi-Fi, the cron jobs (with when each runs next), the last notifications sent by `notify` and the end of the cron log. It refreshes itself every 10 seconds and asks for the same PIN. `/api/status` gives the same as JSON, for a script on a computer.
+
 ## The web IDE
 
 In the file list, **Code** opens a `.c` file in the IDE, and **New file** starts a new program from a small template. The editor has line numbers. Tab inserts four spaces, and Enter keeps the indentation (one more level after `{`).
@@ -235,7 +238,7 @@ This is CalcIDE 0.5 (rp2350w). Checking gh:INSCCOIN/Calc-ide/dist...
 CalcIDE 0.6 is available.
 Download it? (y/n) y
 [##############################] 950 KB 410 KB/s
-Downloaded and checked /bin/update/calcide-0.63-rp2350w.bin.
+Downloaded and checked /bin/update/calcide-0.64-rp2350w.bin.
 Install it now? CalcIDE restarts when it is done. (y/n) y
 writing 950 KB to spare flash...............
 Installing. Do not switch off; it restarts in about 20 s.
@@ -303,6 +306,21 @@ sent game.c to picocalc
 ```
 
 The sender finds receivers with a broadcast on the local network; if there are several, it asks which. `share FILE HOST` sends to a given name or address. The receiver always asks `Accept? (y/n)` first, and saves the file in `/files/shared` (never over an existing file). The transfer is not encrypted, so use it on networks you trust.
+
+## Network packages
+
+These packages use Wi-Fi (`pkg install NAME`); their settings are in `settings` -> *Package: NAME*.
+
+| Package | What it does |
+|---|---|
+| `notify` | phone notifications through [ntfy](https://ntfy.sh) or a webhook; `notify.h` lets programs send them |
+| `mail` | sends email over SMTP with TLS (port 465): `mail -s SUBJECT -f FILE MESSAGE`. Gmail needs an *app password*. Port 587 (STARTTLS) is not supported. |
+| `browse` | a text web browser: `browse example.com`. HTTPS works; pictures, scripts and forms do not. |
+| `rss` | feeds; `rss check` notifies you about headlines with your keywords |
+| `weather` | a dashboard from wttr.in; `weather summary` sends the forecast through `notify` |
+| `ha`, `mqtt` | Home Assistant and MQTT |
+
+With cron: `cron add at 07:00 mon-fri weather summary`, `cron add every 30m rss check`, `cron add on fail backup.sh mail -s "backup failed" -f /bin/settings/cron.log see the log`.
 
 ## Networking from C
 
@@ -376,7 +394,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.63-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.64-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".

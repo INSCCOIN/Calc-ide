@@ -114,15 +114,14 @@ def scenes(base):
         ("pkg", "cls\n" + repo + "pkg update\npkg list\n", {}),
         ("pkg-install", "cls\n" + repo + "pkg install bigclock\npkg installed\n", {}),
         ("bigclock", repo + "pkg install bigclock\ncls\nbigclock\n", {"CALCIDE_EOF_WAIT": "2500"}),
-        ("pkg-installed", "cls\n" + repo + "pkg install calc notes timer\ncls\npkg installed\npkg remove timer\nn\n", {}),
+        ("pkg-installed", "cls\n" + repo + "pkg install units notes timer\ncls\npkg installed\npkg remove timer\nn\n", {}),
         ("blocks", repo + "pkg install blocks\ncls\nblocks\n" + '\\x1b[D\\x1b[D\\x1b[D\\x1b[D \\x1b[C\\x1b[C\\x1b[C\\x1b[C \\x1b[A \\x1b[D\\x1b[D\\x1b[A \\x1b[C\\x1b[C \\x1b[D\\x1b[D\\x1b[D\\x1b[D\\x1b[A \\x1b[C\\x1b[C\\x1b[C\\x1b[A  \\x1b[D ', {"CALCIDE_EOF_WAIT": "1200"}),
-        ("calc", repo + "pkg install calc\ncls\ncalc\n2+3*4\n2^10\nx = 2*pi\nsqrt(x)\ndeg\nsin(30)\n10!\n1/0\n0xFF + 1\nvars\n", {}),
+        ("units", repo + "pkg install units\ncls\nunits\n2+3*4\n2^10\nx = 2*pi\nsqrt(x)\n5 km in mi\n72 f to c\n3 cup in ml\n(3+4)*2 ft in cm\n", {}),
         ("timer", repo + "pkg install timer\ncls\ntimer 5m\n", {"CALCIDE_EOF_WAIT": "2300"}),
-        ("hexview", repo + "pkg install hexview\ncls\nhexview /calcide/examples/hello.c\n/printf\n", {}),
+        ("hexedit", repo + "pkg install hexedit\ncls\nhexedit /calcide/examples/hello.c\n/printf\n", {}),
         ("notes", repo + "pkg install notes\nnotes add Buy batteries for the PicoCalc\nnotes add Try the blocks package\n"
          "notes add Ideas for 0.6: debugger, sprites\nnotes add Back up /pkg before upgrading\ncls\nnotes\n" + DOWN, {}),
         ("mines", repo + "pkg install mines\ncls\nmines\n" + " " + "\x1b[C" * 3 + "f" + "\x1b[B" * 2, {"CALCIDE_EOF_WAIT": "300"}),
-        ("convert", repo + "pkg install convert\ncls\nconvert 5 km mi\nconvert 72 f c\nconvert 3 cup ml\nconvert 100 c\nconvert list\n", {}),
         ("settings", "settings\n", {}),
         ("settings-page", "settings\n" + DOWN * 2 + "\r", {}),
         ("top", "cron add every 30m mqtt pub home/calc alive\ncron add at 07:30 date sync\ncron add every 2h backup.sh\ntop\n",
@@ -152,6 +151,17 @@ def scenes(base):
          {"CALCIDE_EOF_WAIT": "1200"}),
         ("rss", repo + "pkg install rss\nrss\n\r", {"CALCIDE_EOF_WAIT": "1500"}),
         ("rss-item", repo + "pkg install rss\nrss\n\r\r", {"CALCIDE_EOF_WAIT": "1500"}),
+        ("debug", "cls\n" + ex + "debug fib.c\nn\nn\ns\np n\nw\nf\nl\nb 16\n", {}),
+        ("c-prompt", "cls\nc\nint x = 6 * 7;\nx / 2\nint sq(int n) { return n * n; }\nsq(x)\nsqrt(2) * 10\n"
+         "for (int i = 1; i <= 5; i++) {\nprintf(\"%d \", i * i);\n}\n\"hello\"\n.list\n", {}),
+        ("learn", "cls\nlearn 4\n", {}),
+        ("fmt", "cls\n" + ex + "fmt -c hello.c fib.c life.c mandel.c primes.c guess.c\nhelp fmt\n", {}),
+        ("basic", repo + "pkg install basic\ncls\nbasic\n10 FOR I = 1 TO 5\n20 PRINT I, I * I\n30 NEXT I\nLIST\nRUN\n", {}),
+        ("db", repo + "pkg install db\ncls\ndb new scores name,score,city\ndb add scores ann,120,Oslo\n"
+         "db add scores bob,95,Rome\ndb add scores cy,300,Lima\ndb query scores\ndb query scores name,score where score gt 100 sort score desc\n", {}),
+        ("calendar", repo + "pkg install calendar\ncalendar\n", {"CALCIDE_EOF_WAIT": "600"}),
+        ("vault", repo + "pkg install vault\ncls\nvault add github me@example.com\nhunter22\nhunter22\ns3cret-pass\nvault add bank\n\nvault list\nvault get github\n", {}),
+        ("zip", repo + "pkg install unzip\ncls\n" + ex + "zip /files/examples.zip hello.c fib.c life.c mandel.c\nzip -l /files/examples.zip\n", {}),
     ]
 
 

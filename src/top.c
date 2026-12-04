@@ -72,7 +72,8 @@ static int rows_build(Row *r, int max)
     for (i = 0; n < max && cron_info(i, cmd, sizeof cmd, &nx, &runs, &rc); i++) {
         snprintf(r[n].name, 14, "cron #%d", i + 1);
         snprintf(r[n].state, 10, "sleeping");
-        if (nx < 0) snprintf(r[n].info, 64, "%.50s (no clock)", cmd);
+        if (nx == -2) snprintf(r[n].info, 64, "event: %.50s", cmd);
+        else if (nx < 0) snprintf(r[n].info, 64, "%.50s (no clock)", cmd);
         else if (nx < 120) snprintf(r[n].info, 64, "%ds: %.50s", (int)nx, cmd);
         else if (nx < 7200) snprintf(r[n].info, 64, "%dm: %.50s", (int)(nx / 60), cmd);
         else snprintf(r[n].info, 64, "%dh: %.50s", (int)(nx / 3600), cmd);

@@ -46,6 +46,16 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
+## New in 0.64
+
+| | |
+|:-:|:-:|
+| ![debug](debug.png)<br>`debug fib.c`: step, finish, list | ![c](c-prompt.png)<br>`c`, the C prompt |
+| ![learn](learn.png)<br>`learn 4` | ![fmt](fmt.png)<br>`fmt -c` |
+| ![calendar](calendar.png)<br>`calendar` | ![vault](vault.png)<br>`vault` |
+| ![basic](basic.png)<br>`basic` | ![db](db.png)<br>`db` |
+| ![zip](zip.png)<br>`zip` and `zip -l` | ![units](units.png)<br>`units` |
+
 ## New in 0.63
 
 | | |
@@ -84,8 +94,8 @@ Installed with `pkg install NAME`.
 | | |
 |:-:|:-:|
 | ![pkg installed](pkg-installed.png)<br>`pkg installed` and `pkg remove` | ![blocks](blocks.png)<br>`blocks` |
-| ![calc](calc.png)<br>`calc` | ![convert](convert.png)<br>`convert` |
-| ![hexview](hexview.png)<br>`hexview hello.c`, after `/printf` | ![mines](mines.png)<br>`mines` |
+| ![units](units.png)<br>`units` (calc and convert in one) | ![db](db.png)<br>`db query` |
+| ![hexedit](hexedit.png)<br>`hexedit hello.c`, after `/printf` | ![mines](mines.png)<br>`mines` |
 | ![notes](notes.png)<br>`notes` | ![timer](timer.png)<br>`timer 5m` |
 
 ## The web IDE (0.5)

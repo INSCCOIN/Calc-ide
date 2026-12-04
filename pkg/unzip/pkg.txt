@@ -1,0 +1,4 @@
+version: 1.0
+desc: Extract .zip archives: unzip a.zip [-d FOLDER], -l lists
+run: unzip.c
+needs: zip

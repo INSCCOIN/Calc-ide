@@ -1,9 +1,15 @@
 /* cron.c - scheduled commands (see cron.h).
  *
- *   every N[s|m|h] COMMAND    every N seconds, minutes or hours, counted
- *                             from power-on (at least 10 s)
- *   at HH:MM COMMAND          once a day at that local time (needs the clock)
+ *   every N[s|m|h] [DAYS] COMMAND   every N seconds, minutes or hours, counted
+ *                                   from power-on (at least 10 s)
+ *   at HH:MM [DAYS] COMMAND         at that local time (needs the clock)
+ *   on boot COMMAND                 once, after power-on
+ *   on wifi COMMAND                 each time Wi-Fi connects
+ *   on fail WORD COMMAND            when a job whose command starts with
+ *                                   WORD fails (e.g. on fail backup.sh notify ...)
  *
+ * DAYS: mon-fri, sat,sun, mon,wed,fri, weekdays, weekends (default: every day).
+ * Each run's output goes to the screen and to /bin/settings/cron.log.
  * Lines starting with # are comments. */
 #include "cron.h"
 #include "shell.h"
@@ -11,6 +17,7 @@
 #include "config.h"
 #include "vfs.h"
 #include "hal.h"
+#include "net.h"
 #include "wallclock.h"
 #include "lineedit.h"
 #include <stdio.h>
@@ -19,18 +26,81 @@
 #include <strings.h>
 #include <ctype.h>
 
+enum { K_EVERY, K_AT, K_BOOT, K_WIFI, K_FAIL };
+
 typedef struct {
-    int every;              /* seconds, or 0 for "at" */
+    int kind;
+    int every;              /* seconds */
     int hh, mm;             /* at */
+    int days;               /* bit 0 = Sunday ... bit 6 = Saturday; 0 = every day */
+    char match[24];         /* on fail */
     char cmd[100];
     uint32_t next_ms;       /* every: when it runs next */
     int last_day;           /* at: the day it last ran (yday + year*400) */
+    int pending;            /* an event job that should run */
     int runs, last_rc;
 } Job;
 
 static Job jobs[CRON_MAX];
-static int njobs, loaded, running;
+static int njobs, loaded, running, boot_done, wifi_was;
 static uint32_t last_check;
+static const char *DAY[7] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
+
+static int day_index(const char *s)
+{
+    int i;
+    for (i = 0; i < 7; i++) if (!strncasecmp(s, DAY[i], 3)) return i;
+    return -1;
+}
+
+/* "mon-fri", "sat,sun", "weekdays" ... -> a mask, or -1 if it is not a day list */
+static int parse_days(const char *t, int len)
+{
+    char w[40];
+    int mask = 0;
+    char *p, *q;
+    if (len <= 0 || len >= (int)sizeof w) return -1;
+    memcpy(w, t, (size_t)len);
+    w[len] = 0;
+    if (!strcasecmp(w, "weekdays")) return 0x3E;
+    if (!strcasecmp(w, "weekends")) return 0x41;
+    if (!strcasecmp(w, "daily")) return 0x7F;
+    for (p = w; p && *p; p = q) {
+        int a, b;
+        q = strchr(p, ',');
+        if (q) *q++ = 0;
+        a = day_index(p);
+        if (a < 0 || (p[3] && p[3] != '-')) return -1;
+        if (p[3] == '-') {
+            b = day_index(p + 4);
+            if (b < 0 || p[7]) return -1;
+        } else b = a;
+        for (;;) { mask |= 1 << a; if (a == b) break; a = (a + 1) % 7; }
+    }
+    return mask == 0x7F ? 0 : mask;
+}
+
+static void days_str(int m, char *out, int cap)
+{
+    int i, n = 0;
+    out[0] = 0;
+    if (!m || m == 0x7F) return;
+    if (m == 0x3E) { snprintf(out, (size_t)cap, " mon-fri"); return; }
+    if (m == 0x41) { snprintf(out, (size_t)cap, " sat,sun"); return; }
+    for (i = 0; i < 7; i++) if (m & (1 << i)) n += snprintf(out + n, (size_t)(cap - n), "%s%s", n ? "," : " ", DAY[i]);
+}
+
+/* the word after the schedule: a day list? then skip it */
+static char *take_days(char *e, Job *j)
+{
+    char *w = e;
+    int m;
+    while (isspace((unsigned char)*w)) w++;
+    { char *x = w; while (*x && !isspace((unsigned char)*x)) x++;
+      m = parse_days(w, (int)(x - w));
+      if (m >= 0) { j->days = m; return x; } }
+    return e;
+}
 
 static int parse(char *line, Job *j)
 {
@@ -47,12 +117,28 @@ static int parse(char *line, Job *j)
         else if (*e == 'm' || *e == 'M') mul = 60;
         else if (!isspace((unsigned char)*e)) return 0;
         if (n <= 0 || n * mul > 7 * 24 * 3600) return 0;
+        j->kind = K_EVERY;
         j->every = (int)n * mul;
         if (j->every < 10) j->every = 10;
         while (*e && !isspace((unsigned char)*e)) e++;
+        e = take_days(e, j);
     } else if (!strncasecmp(p, "at ", 3)) {
         if (sscanf(p + 3, "%d:%d", &j->hh, &j->mm) != 2 || j->hh < 0 || j->hh > 23 || j->mm < 0 || j->mm > 59) return 0;
+        j->kind = K_AT;
         e = p + 3;
+        while (isspace((unsigned char)*e)) e++;
+        while (*e && !isspace((unsigned char)*e)) e++;
+        e = take_days(e, j);
+    } else if (!strncasecmp(p, "on boot ", 8)) { j->kind = K_BOOT; e = p + 8; }
+    else if (!strncasecmp(p, "on wifi ", 8)) { j->kind = K_WIFI; e = p + 8; }
+    else if (!strncasecmp(p, "on fail ", 8)) {
+        int n = 0;
+        j->kind = K_FAIL;
+        e = p + 8;
+        while (isspace((unsigned char)*e)) e++;
+        while (*e && !isspace((unsigned char)*e) && n < (int)sizeof j->match - 1) j->match[n++] = *e++;
+        j->match[n] = 0;
+        if (!n) return 0;
         while (*e && !isspace((unsigned char)*e)) e++;
     } else return 0;
     while (isspace((unsigned char)*e)) e++;
@@ -74,18 +160,36 @@ void cron_load(void)
         if (next) *next++ = 0;
         if (parse(line, &jobs[njobs])) {
             jobs[njobs].next_ms = now + (uint32_t)jobs[njobs].every * 1000u;
+            if (jobs[njobs].kind == K_BOOT && !boot_done) jobs[njobs].pending = 1;
             njobs++;
         }
     }
+    boot_done = 1;
     free(t);
 }
 
 static int today(const wc_tm *t) { return t->year * 400 + t->yday; }
 
+static int day_ok(const Job *j, const wc_tm *t)
+{
+    if (!j->days) return 1;
+    return t && (j->days & (1 << t->wday));
+}
+
 static int job_due(Job *j, uint32_t ms, const wc_tm *t)
 {
-    if (j->every) return (int32_t)(ms - j->next_ms) >= 0;
-    return t && t->hour == j->hh && t->min == j->mm && j->last_day != today(t);
+    if (j->kind == K_EVERY) return (int32_t)(ms - j->next_ms) >= 0 && day_ok(j, t);
+    if (j->kind == K_AT) return t && t->hour == j->hh && t->min == j->mm && j->last_day != today(t) && day_ok(j, t);
+    return j->pending;
+}
+
+static void wifi_check(void)
+{
+    int up, i;
+    if (!net_supported()) return;
+    up = net_wifi_up();
+    if (up && !wifi_was) for (i = 0; i < njobs; i++) if (jobs[i].kind == K_WIFI) jobs[i].pending = 1;
+    wifi_was = up;
 }
 
 int cron_due(void)
@@ -95,33 +199,94 @@ int cron_due(void)
     wc_tm t;
     if (running || !njobs || ms - last_check < 1000) return 0;
     last_check = ms;
+    wifi_check();
     if (wc_now()) { wc_local(wc_now(), &t); have_t = 1; }
     for (i = 0; i < njobs; i++) if (job_due(&jobs[i], ms, have_t ? &t : 0)) return 1;
     return 0;
 }
 
+/* --- the log ------------------------------------------------------- */
+
+static void log_add(const char *cmd, int rc, const char *out, int n)
+{
+    vfile *f;
+    char h[160], ts[24] = "no clock";
+    int32_t sz = 0;
+    if (wc_now()) { wc_tm t; wc_local(wc_now(), &t); snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d", t.year, t.mon, t.day, t.hour, t.min); }
+    if ((f = vfs_open(CRON_LOG, "r"))) { sz = vfs_size(f); vfs_close(f); }
+    if (sz > 24 * 1024) {                         /* keep the newest half */
+        int len;
+        char *all = vfs_load(CRON_LOG, &len, 0);
+        if (all) {
+            char *cut = strstr(all + len / 2, "\n== ");
+            if (cut) vfs_save(CRON_LOG, cut + 1, (int)strlen(cut + 1));
+            free(all);
+        }
+    }
+    vfs_mkdirs(CONF_DIR);
+    if (!(f = vfs_open(CRON_LOG, "a"))) return;
+    snprintf(h, sizeof h, "== %s %s %.100s\n", ts, rc ? "FAILED" : "ok", cmd);
+    vfs_write(f, h, (int)strlen(h));
+    if (n > 1024) { out += n - 1024; n = 1024; }
+    if (n) { vfs_write(f, out, n); if (out[n - 1] != '\n') vfs_write(f, "\n", 1); }
+    vfs_close(f);
+}
+
+/* runs a job: output to the screen and the log; a failure wakes "on fail" jobs */
+static int run_job(int i)
+{
+    Job *j = &jobs[i];
+    char cmd[sizeof j->cmd];
+    vfile *tmp, *old;
+    char *out = 0;
+    int rc, n = 0;
+    snprintf(cmd, sizeof cmd, "%s", j->cmd);        /* the job may change the list */
+    con_set_fg(8);
+    con_printf("[cron] %s\n", cmd);
+    con_default_color();
+    vfs_mkdirs(CONF_DIR);
+    tmp = vfs_open(CRON_LOG ".tmp", "w");
+    old = tmp ? con_redirect_out(tmp) : 0;
+    rc = shell_exec(cmd);
+    if (tmp) {
+        con_redirect_out(old);
+        vfs_close(tmp);
+        out = vfs_load(CRON_LOG ".tmp", &n, 0);
+        vfs_remove(CRON_LOG ".tmp");
+        if (out && n) con_puts(out);
+    }
+    if (i < njobs && !strcmp(jobs[i].cmd, cmd)) { jobs[i].last_rc = rc; jobs[i].runs++; }
+    log_add(cmd, rc, out ? out : "", out ? n : 0);
+    free(out);
+    con_flush();
+    if (rc) {
+        int k;
+        for (k = 0; k < njobs; k++) {
+            size_t l = strlen(jobs[k].match);
+            if (jobs[k].kind == K_FAIL && j->kind != K_FAIL && l && !strncmp(cmd, jobs[k].match, l)
+                && (!cmd[l] || isspace((unsigned char)cmd[l]))) jobs[k].pending = 1;
+        }
+    }
+    return rc;
+}
+
 void cron_run_due(void)
 {
     uint32_t ms = hal_millis();
-    int i, have_t = 0;
+    int i, have_t = 0, pass;
     wc_tm t;
     if (running) return;
     running = 1;
     if (wc_now()) { wc_local(wc_now(), &t); have_t = 1; }
-    for (i = 0; i < njobs; i++) {
-        Job *j = &jobs[i];
-        char cmd[sizeof j->cmd];
-        if (!job_due(j, ms, have_t ? &t : 0)) continue;
-        if (j->every) j->next_ms = ms + (uint32_t)j->every * 1000u;
-        else j->last_day = today(&t);
-        con_set_fg(8);
-        con_printf("[cron] %s\n", j->cmd);
-        con_default_color();
-        snprintf(cmd, sizeof cmd, "%s", j->cmd);     /* the job may change the list */
-        j->last_rc = shell_exec(cmd);
-        j->runs++;
-        con_flush();
-    }
+    for (pass = 0; pass < 2; pass++)                /* the second pass: on fail jobs */
+        for (i = 0; i < njobs; i++) {
+            Job *j = &jobs[i];
+            if (!job_due(j, ms, have_t ? &t : 0)) continue;
+            if (j->kind == K_EVERY) j->next_ms = ms + (uint32_t)j->every * 1000u;
+            else if (j->kind == K_AT) j->last_day = today(&t);
+            else j->pending = 0;
+            run_job(i);
+        }
     running = 0;
 }
 
@@ -133,14 +298,18 @@ int cron_info(int i, char *cmd, int cap, int32_t *next, int *runs, int *last_rc)
     j = &jobs[i];
     if (cmd) snprintf(cmd, (size_t)cap, "%s", j->cmd);
     if (next) {
-        if (j->every) *next = (int32_t)(j->next_ms - hal_millis()) / 1000;
+        if (j->kind == K_EVERY) *next = (int32_t)(j->next_ms - hal_millis()) / 1000;
+        else if (j->kind != K_AT) *next = -2;
         else if (!wc_now()) *next = -1;
         else {
             wc_tm t;
             int32_t d;
+            int k;
             wc_local(wc_now(), &t);
             d = (j->hh * 3600 + j->mm * 60) - (t.hour * 3600 + t.min * 60 + t.sec);
             if (d < 0) d += 24 * 3600;
+            for (k = 0; k < 7 && j->days && !(j->days & (1 << ((t.wday + (d + t.hour * 3600 + t.min * 60 + t.sec) / 86400) % 7))); k++)
+                d += 24 * 3600;
             *next = d;
         }
     }
@@ -151,17 +320,29 @@ int cron_info(int i, char *cmd, int cap, int32_t *next, int *runs, int *last_rc)
 
 static void when(const Job *j, char *out, int cap)
 {
-    if (!j->every) snprintf(out, (size_t)cap, "at %02d:%02d", j->hh, j->mm);
-    else if (j->every % 3600 == 0) snprintf(out, (size_t)cap, "every %dh", j->every / 3600);
-    else if (j->every % 60 == 0) snprintf(out, (size_t)cap, "every %dm", j->every / 60);
-    else snprintf(out, (size_t)cap, "every %ds", j->every);
+    char d[40];
+    days_str(j->days, d, sizeof d);
+    if (j->kind == K_BOOT) snprintf(out, (size_t)cap, "on boot");
+    else if (j->kind == K_WIFI) snprintf(out, (size_t)cap, "on wifi");
+    else if (j->kind == K_FAIL) snprintf(out, (size_t)cap, "on fail %s", j->match);
+    else if (j->kind == K_AT) snprintf(out, (size_t)cap, "at %02d:%02d%s", j->hh, j->mm, d);
+    else if (j->every % 3600 == 0) snprintf(out, (size_t)cap, "every %dh%s", j->every / 3600, d);
+    else if (j->every % 60 == 0) snprintf(out, (size_t)cap, "every %dm%s", j->every / 60, d);
+    else snprintf(out, (size_t)cap, "every %ds%s", j->every, d);
+}
+
+void cron_when(int i, char *out, int cap)
+{
+    if (i < 0 || i >= njobs) { out[0] = 0; return; }
+    when(&jobs[i], out, cap);
 }
 
 static int save(void)
 {
-    char buf[CRON_MAX * 120 + 200], w[24];
+    char buf[CRON_MAX * 160 + 300], w[48];
     int i, n;
-    n = snprintf(buf, sizeof buf, "# CalcIDE scheduled commands (cron): every N[s|m|h] CMD, or at HH:MM CMD\n");
+    n = snprintf(buf, sizeof buf, "# CalcIDE scheduled commands (cron): every N[s|m|h] [DAYS] CMD, at HH:MM [DAYS] CMD,\n"
+                                  "# on boot CMD, on wifi CMD, on fail WORD CMD.  DAYS: mon-fri, sat,sun, mon,wed ...\n");
     for (i = 0; i < njobs; i++) {
         when(&jobs[i], w, sizeof w);
         n += snprintf(buf + n, sizeof buf - (size_t)n, "%s %s\n", w, jobs[i].cmd);
@@ -172,12 +353,64 @@ static int save(void)
 
 static void show_next(int32_t s)
 {
-    if (s < 0) con_puts("  (clock not set)");
+    if (s == -2) con_puts("  waits for its event");
+    else if (s < 0) con_puts("  (clock not set)");
     else if (s < 120) con_printf("  in %ds", (int)s);
     else if (s < 7200) con_printf("  in %dm", (int)(s / 60));
-    else con_printf("  in %dh%02dm", (int)(s / 3600), (int)(s / 60 % 60));
+    else if (s < 48 * 3600) con_printf("  in %dh%02dm", (int)(s / 3600), (int)(s / 60 % 60));
+    else con_printf("  in %dd%02dh", (int)(s / 86400), (int)(s / 3600 % 24));
 }
 
+/* job k's log entries, newest first, into a malloc'd text (or 0) */
+static char *job_log(const char *cmd)
+{
+    int len, n = 0, cap;
+    char *all = vfs_load(CRON_LOG, &len, 0), *out, *p, *ends[256];
+    int cnt = 0, i;
+    if (!all) return 0;
+    cap = len + 64;
+    if (!(out = (char *)malloc((size_t)cap))) { free(all); return 0; }
+    for (p = all; p && *p && cnt < 256; ) {      /* the entries for this command */
+        char *nl = strchr(p, '\n');
+        if (!strncmp(p, "== ", 3) && nl) {
+            char *c = p + 3;
+            int sp = 0;
+            while (c < nl && sp < 3) { if (*c == ' ') sp++; c++; }
+            if ((int)(nl - c) == (int)strlen(cmd) && !strncmp(c, cmd, strlen(cmd))) ends[cnt++] = p;
+        }
+        p = nl ? nl + 1 : 0;
+    }
+    for (i = cnt - 1; i >= 0; i--) {
+        char *e = strstr(ends[i] + 3, "\n== ");
+        int l = e ? (int)(e + 1 - ends[i]) : (int)strlen(ends[i]);
+        if (n + l >= cap) break;
+        memcpy(out + n, ends[i] + 3, (size_t)(l - 3));   /* without the "== " */
+        n += l - 3;
+    }
+    out[n] = 0;
+    free(all);
+    return out;
+}
+
+/* shows a job's log with more */
+static void show_log(const char *cmd)
+{
+    char *t = job_log(cmd);
+    con_default_color();
+    con_clear();
+    con_cursor(1);
+    if (!t || !*t) con_printf("no runs logged for: %s\n", cmd);
+    else {
+        vfs_save(CRON_LOG ".view", t, (int)strlen(t));
+        shell_exec("more " CRON_LOG ".view");
+        vfs_remove(CRON_LOG ".view");
+    }
+    free(t);
+    con_cursor(0);
+    con_puts("\n-- press any key --");
+    con_getkey();
+    con_clear();
+}
 
 /* ------------------------------------------------------------------ */
 /* cron edit: the scheduled commands on one screen                     */
@@ -214,12 +447,12 @@ static int ui_ask(const char *label, char *buf, int cap)
 /* edit job k (or a new one when k == njobs); 1 if it changed */
 static int ui_edit(int k, char *msg)
 {
-    char sched[24], cmd[sizeof jobs[0].cmd], line[160];
+    char sched[48], cmd[sizeof jobs[0].cmd], line[160];
     Job j;
     if (k < njobs) { when(&jobs[k], sched, sizeof sched); snprintf(cmd, sizeof cmd, "%s", jobs[k].cmd); }
     else { if (njobs >= CRON_MAX) { snprintf(msg, 60, "at most %d commands", CRON_MAX); return 0; }
            snprintf(sched, sizeof sched, "every 1h"); cmd[0] = 0; }
-    if (!ui_ask("When: every N[s|m|h], or at HH:MM", sched, sizeof sched)) return 0;
+    if (!ui_ask("When: every N[s|m|h] [mon-fri], at HH:MM [sat,sun], on boot, on wifi, on fail WORD", sched, sizeof sched)) return 0;
     if (!ui_ask("Command (a shell command or script)", cmd, sizeof cmd) || !cmd[0]) return 0;
     snprintf(line, sizeof line, "%s %s", sched, cmd);
     if (!parse(line, &j)) { snprintf(msg, 60, "not a schedule: %.40s", sched); return 0; }
@@ -233,7 +466,7 @@ static int ui_edit(int k, char *msg)
 static void ui_draw(int sel, const char *msg)
 {
     int i, cols = con_cols(), rows = con_rows(), wide = cols >= 64;
-    char w[24], nx[16];
+    char w[48], nx[16];
     ui_bar(0, "CRON  scheduled commands", 0, 10);
     con_gotoxy(0, 1);
     con_clear_eol();
@@ -250,12 +483,14 @@ static void ui_draw(int sel, const char *msg)
             int on = i == sel;
             when(&jobs[i], w, sizeof w);
             cron_info(i, 0, 0, &n, 0, 0);
-            if (n < 0) snprintf(nx, sizeof nx, "no clock");
+            if (n == -2) snprintf(nx, sizeof nx, "event");
+            else if (n < 0) snprintf(nx, sizeof nx, "no clock");
+            else if (n >= 48 * 3600) snprintf(nx, sizeof nx, "%dd", (int)(n / 86400));
             else if (n < 120) snprintf(nx, sizeof nx, "%ds", (int)n);
             else if (n < 7200) snprintf(nx, sizeof nx, "%dm", (int)(n / 60));
             else snprintf(nx, sizeof nx, "%dh%02dm", (int)(n / 3600), (int)(n / 60 % 60));
             con_set_color(on ? 15 : 7, on ? 1 : 0);
-            con_printf(" %-2d %-10s ", i + 1, w);
+            con_printf(" %-2d %-10.10s ", i + 1, w);
             con_set_color(on ? 14 : 8, on ? 1 : 0);
             con_printf(wide ? "%-8s " : "%-7s ", nx);
             if (wide) {
@@ -271,12 +506,14 @@ static void ui_draw(int sel, const char *msg)
     con_set_color(8, 0);
     con_gotoxy(0, rows - 3);
     if (njobs && sel < njobs)
-        con_printf(" %-*.*s", cols - 2, cols - 2, jobs[sel].runs ? (jobs[sel].last_rc ? "last run: failed" : "last run: ok") : "not run yet");
+        { char ln[96]; when(&jobs[sel], w, sizeof w);
+          snprintf(ln, sizeof ln, "%s - %s", w, jobs[sel].runs ? (jobs[sel].last_rc ? "last run failed" : "last run ok") : "not run yet");
+          con_printf(" %-*.*s", cols - 2, cols - 2, ln); }
     else con_clear_eol();
     con_gotoxy(0, rows - 2);
     con_set_color(msg && *msg ? 11 : 8, 0);
     con_printf(" %-*.*s", cols - 2, cols - 2, msg && *msg ? msg : "they run while the shell prompt waits");
-    ui_bar(rows - 1, wide ? "A add  Enter edit  D delete  R run now  Esc quit" : "A add Enter edit D del R run Esc", 0, 7);
+    ui_bar(rows - 1, wide ? "A add  Enter edit  D delete  R run now  L log  Esc quit" : "A add Enter edit D del R run L log", 0, 7);
     con_default_color();
     con_flush();
 }
@@ -313,21 +550,17 @@ int cron_ui(void)
                 snprintf(msg, sizeof msg, save() ? "deleted" : "could not save");
             }
         } else if ((k == 'r' || k == 'R') && njobs) {
-            char cmd[sizeof jobs[0].cmd];
-            snprintf(cmd, sizeof cmd, "%s", jobs[sel].cmd);
             con_default_color();
             con_clear();
             con_cursor(1);
-            con_printf("[cron] %s\n", cmd);
-            jobs[sel].last_rc = shell_exec(cmd);
-            jobs[sel].runs++;
+            run_job(sel);
             con_cursor(0);
             con_default_color();
             con_puts("\n-- press any key --");
             con_getkey();
             con_clear();
             snprintf(msg, sizeof msg, jobs[sel].last_rc ? "it failed (result %d)" : "it ran fine", jobs[sel].last_rc);
-        }
+        } else if ((k == 'l' || k == 'L') && njobs) show_log(jobs[sel].cmd);
     }
     con_cursor(cur);
     con_default_color();
@@ -347,11 +580,11 @@ int c_cron(int argc, char **argv)
             return 0;
         }
         for (i = 0; i < njobs; i++) {
-            char w[24];
+            char w[48];
             int32_t nx;
             when(&jobs[i], w, sizeof w);
             cron_info(i, 0, 0, &nx, 0, 0);
-            con_printf("%d  %-10s %s\n", i + 1, w, jobs[i].cmd);
+            con_printf("%d  %s  %s\n", i + 1, w, jobs[i].cmd);
             con_set_fg(8);
             show_next(nx);
             con_printf(", ran %d time%s", jobs[i].runs, jobs[i].runs == 1 ? "" : "s");
@@ -370,7 +603,9 @@ int c_cron(int argc, char **argv)
             n += snprintf(line + n, sizeof line - (size_t)n, "%s%s", i > 2 ? " " : "", argv[i]);
         if (njobs >= CRON_MAX) { con_printf("cron: at most %d commands\n", CRON_MAX); return 1; }
         if (!parse(line, &j)) {
-            con_puts("usage: cron add every N[s|m|h] COMMAND | cron add at HH:MM COMMAND\n");
+            con_puts("usage: cron add every N[s|m|h] [DAYS] CMD | at HH:MM [DAYS] CMD\n"
+                     "       cron add on boot CMD | on wifi CMD | on fail WORD CMD\n"
+                     "  DAYS: mon-fri, sat,sun, mon,wed,fri, weekdays, weekends\n");
             return 1;
         }
         j.next_ms = hal_millis() + (uint32_t)j.every * 1000u;
@@ -391,15 +626,25 @@ int c_cron(int argc, char **argv)
         int k = atoi(argv[2]) - 1;
         char cmd[100];
         if (k < 0 || k >= njobs) { con_puts("cron: no such number (cron list)\n"); return 1; }
-        snprintf(cmd, sizeof cmd, "%s", jobs[k].cmd);
-        jobs[k].last_rc = shell_exec(cmd);
-        jobs[k].runs++;
-        return jobs[k].last_rc;
+        (void)cmd;
+        return run_job(k);
     }
     if (!strcmp(argv[1], "edit") || !strcmp(argv[1], "ui")) return cron_ui();
+    if (!strcmp(argv[1], "log")) {
+        char *t;
+        if (argc == 3) {
+            int k = atoi(argv[2]) - 1;
+            if (k < 0 || k >= njobs) { con_puts("cron: no such number (cron list)\n"); return 1; }
+            t = job_log(jobs[k].cmd);
+        } else t = vfs_load(CRON_LOG, 0, 0);
+        if (!t || !*t) con_puts("nothing logged yet\n"); else con_puts(t);
+        free(t);
+        return 0;
+    }
     if (!strcmp(argv[1], "reload")) { cron_load(); con_printf("%d command%s\n", njobs, njobs == 1 ? "" : "s"); return 0; }
     con_puts("usage: cron [list] | cron edit | cron add every N[s|m|h] CMD | cron add at HH:MM CMD\n"
-             "       cron remove N | cron run N | cron reload\n"
+             "       cron add on boot|on wifi CMD | cron add on fail WORD CMD\n"
+             "       cron remove N | cron run N | cron log [N] | cron reload\n"
              "  scheduled commands, in " CRON_FILE "\n");
     return 1;
 }

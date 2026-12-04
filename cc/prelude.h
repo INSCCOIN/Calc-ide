@@ -269,6 +269,14 @@ char cc_prelude[] =
 "int net_error(char *buf, int max) __sys(221);\n"
 "int date_now(int *v) __sys(222);\n"
 "int date_str(char *buf) __sys(223);\n"
+/* encryption (the encrypt command's format), passwords, hashes */
+"int encrypt_buf(void *in, int n, void *out, int cap, char *pass, int bits) __sys(224);\n"
+"int decrypt_buf(void *in, int n, void *out, int cap, char *pass) __sys(225);\n"
+"int getpass(char *prompt, char *buf, int max) __sys(226);\n"
+"void secret_put(char *s, int minutes) __sys(227);\n"
+"int secret_get(char *buf, int max) __sys(228);\n"
+"int sha256(void *data, int n, void *out) __sys(229);\n"
+"#define CRYPT_OVERHEAD 74\n"
 "#define NET_TIMEOUT -1\n"
 "#define NET_CLOSED -2\n"
 ;

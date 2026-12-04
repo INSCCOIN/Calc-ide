@@ -32,6 +32,10 @@
 #include "vfs.h"
 #include "hal.h"
 #include "shell.h"
+#include "cron.h"
+#include "wallclock.h"
+#include "config.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -415,6 +419,119 @@ static void page(void)
     fail(404, "the page is missing from this firmware");
 }
 
+/* ------------------------------------------------------------------ */
+/* /status: battery, uptime, Wi-Fi, cron jobs and recent notifications  */
+/* ------------------------------------------------------------------ */
+
+typedef struct { char *p; int n, cap; } SBuf;
+
+static void sb(SBuf *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void sb(SBuf *b, const char *fmt, ...)
+{
+    va_list a;
+    int k;
+    if (!b->p) return;
+    va_start(a, fmt);
+    k = vsnprintf(b->p + b->n, (size_t)(b->cap - b->n), fmt, a);
+    va_end(a);
+    if (k > 0) b->n = b->n + k < b->cap - 1 ? b->n + k : b->cap - 1;
+}
+
+/* text made safe for HTML (html) or a JSON string (!html) */
+static void sb_esc(SBuf *b, const char *s, int max, int html)
+{
+    for (; *s && max-- > 0; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (html && c == '<') sb(b, "&lt;");
+        else if (html && c == '>') sb(b, "&gt;");
+        else if (html && c == '&') sb(b, "&amp;");
+        else if (!html && (c == '"' || c == '\\')) sb(b, "\\%c", c);
+        else if (c == '\n') sb(b, html ? "\n" : "\\n");
+        else if (c >= 32 && c < 127) sb(b, "%c", c);
+    }
+}
+
+/* the last `lines` lines of a file, malloc'd */
+static char *tail_of(const char *path, int lines)
+{
+    int len, k = 0;
+    char *t = vfs_load(path, &len, 0), *p;
+    if (!t) return 0;
+    for (p = t + len; p > t; p--) if (p[-1] == '\n' && p != t + len && ++k > lines) break;
+    memmove(t, p, strlen(p) + 1);
+    return t;
+}
+
+static void status(const char *target, int json)
+{
+    SBuf b;
+    char t[40] = "not set", ssid[40] = "", ip[16] = "", w[48], cmd[100];
+    int i, ch = 0, bat = hal_battery(&ch), rssi = 0, up = 0, runs, rc;
+    int32_t nx;
+    uint32_t s = hal_millis() / 1000, tot = 0, fr = 0, a = 0;
+    char *notes = tail_of("/bin/settings/notify.log", 8), *log = tail_of(CRON_LOG, 12);
+    (void)target;
+    b.cap = 6144; b.n = 0; b.p = (char *)malloc((size_t)b.cap);
+    if (!b.p) { free(notes); free(log); fail(503, "out of memory"); return; }
+    b.p[0] = 0;
+    if (wc_now()) wc_format(t, sizeof t, wc_now());
+    if (net_supported() && (up = net_wifi_info(ssid, &a, 0, &rssi))) net_ipstr(a, ip);
+    if (vfs_mounted()) vfs_space(&tot, &fr);
+    if (json) {
+        sb(&b, "{\"version\":\"%s\",\"chip\":\"%s\",\"uptime_s\":%u,\"time\":\"%s\",\"battery\":%d,\"charging\":%s,"
+               "\"temp_c\":%.1f,\"ram_free\":%u,\"sd_free_kb\":%u,\"wifi\":{\"up\":%s,\"ssid\":\"",
+           CALCIDE_VERSION, hal_chip(), (unsigned)s, t, bat, ch ? "true" : "false", (double)hal_temp_c(),
+           (unsigned)hal_ram_free(), (unsigned)fr, up ? "true" : "false");
+        sb_esc(&b, ssid, 40, 0);
+        sb(&b, "\",\"ip\":\"%s\",\"rssi\":%d},\"cron\":[", ip, rssi);
+        for (i = 0; cron_info(i, cmd, sizeof cmd, &nx, &runs, &rc); i++) {
+            cron_when(i, w, sizeof w);
+            sb(&b, "%s{\"when\":\"%s\",\"cmd\":\"", i ? "," : "", w);
+            sb_esc(&b, cmd, 100, 0);
+            sb(&b, "\",\"next_s\":%d,\"runs\":%d,\"last_ok\":%s}", (int)nx, runs, !runs ? "null" : rc ? "false" : "true");
+        }
+        sb(&b, "],\"notifications\":\"");
+        sb_esc(&b, notes ? notes : "", 1500, 0);
+        sb(&b, "\"}\n");
+        reply(200, "application/json", b.p, b.n, 0);
+    } else {
+        sb(&b, "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+               "<meta http-equiv=refresh content=10><title>PicoCalc status</title><style>"
+               "body{font:15px system-ui,sans-serif;margin:16px;background:#111;color:#ddd;max-width:720px}"
+               "h1{font-size:20px;color:#6cf}h2{font-size:16px;color:#6cf;margin-top:20px}"
+               "table{border-collapse:collapse;width:100%%}td{padding:3px 8px 3px 0;vertical-align:top}"
+               ".k{color:#888;width:130px}.ok{color:#6d6}.bad{color:#f66}pre{background:#000;padding:8px;"
+               "white-space:pre-wrap;font-size:13px}</style></head><body>");
+        sb(&b, "<h1>PicoCalc &middot; CalcIDE %s</h1><table>", CALCIDE_VERSION);
+        sb(&b, "<tr><td class=k>Battery<td>%d%%%s", bat, ch ? " (charging)" : "");
+        sb(&b, "<tr><td class=k>Up for<td>%ud %02uh %02um", (unsigned)(s / 86400), (unsigned)(s / 3600 % 24), (unsigned)(s / 60 % 60));
+        sb(&b, "<tr><td class=k>Clock<td>%s", t);
+        sb(&b, "<tr><td class=k>Chip<td>%s at %d MHz, %.1f &deg;C", hal_chip(), hal_cpu_khz() / 1000, (double)hal_temp_c());
+        sb(&b, "<tr><td class=k>Memory<td>%u KB free", (unsigned)(hal_ram_free() / 1024));
+        sb(&b, "<tr><td class=k>SD card<td>%u MB free of %u MB", (unsigned)(fr / 1024), (unsigned)(tot / 1024));
+        sb(&b, "<tr><td class=k>Wi-Fi<td>");
+        if (up) { sb_esc(&b, ssid, 40, 1); sb(&b, ", %s, %d dBm", ip, rssi); } else sb(&b, "not connected");
+        sb(&b, "</table><h2>Scheduled commands</h2><table>");
+        for (i = 0; cron_info(i, cmd, sizeof cmd, &nx, &runs, &rc); i++) {
+            cron_when(i, w, sizeof w);
+            sb(&b, "<tr><td class=k>%s<td>", w);
+            sb_esc(&b, cmd, 100, 1);
+            if (nx >= 0) sb(&b, " <span class=k>in %dm</span>", (int)(nx / 60));
+            if (runs) sb(&b, " <span class=%s>%s</span>", rc ? "bad" : "ok", rc ? "last run failed" : "last run ok");
+        }
+        if (!i) sb(&b, "<tr><td>none (cron add ...)");
+        sb(&b, "</table><h2>Recent notifications</h2><pre>");
+        sb_esc(&b, notes && *notes ? notes : "none yet (the notify package logs here)\n", 1500, 1);
+        sb(&b, "</pre><h2>cron log</h2><pre>");
+        sb_esc(&b, log && *log ? log : "nothing yet\n", 2000, 1);
+        sb(&b, "</pre><p class=k>Refreshes every 10 s. JSON: /api/status</p></body></html>");
+        reply(200, "text/html; charset=utf-8", b.p, b.n, 0);
+    }
+    free(b.p);
+    free(notes);
+    free(log);
+}
+
 static void handle(void)
 {
     char method[8], target[600], k[16];
@@ -434,6 +551,19 @@ static void handle(void)
     if (sscanf(req, "%7s %599s", method, target) != 2) { fail(400, "bad request"); return; }
     if (!strcmp(target, "/") || !strncmp(target, "/?", 2) || !strcmp(target, "/index.html")) { page(); return; }
     if (!strcmp(target, "/favicon.ico")) { fail(404, ""); return; }
+    if (!strcmp(target, "/status") || !strncmp(target, "/status?", 8)) {
+        if (!param(target, "k", k, sizeof k) || strcmp(k, pin)) {
+            static const char *ask = "<!doctype html><meta name=viewport content='width=device-width'><title>PicoCalc status</title>"
+                "<body style='font:16px system-ui;background:#111;color:#ddd;margin:24px'><form>PIN shown on the PicoCalc: "
+                "<input name=k size=8 autofocus> <button>Show status</button></form>";
+            if (param(target, "k", k, sizeof k) && ++bad_pins > 3) hal_sleep_ms(2000);
+            reply(200, "text/html; charset=utf-8", ask, -1, 0);
+            return;
+        }
+        bad_pins = 0;
+        status(target, 0);
+        return;
+    }
     if (strncmp(target, "/api/", 5)) { fail(404, "not found"); return; }
     /* the PIN */
     p = header("X-PIN");
@@ -445,6 +575,7 @@ static void handle(void)
         return;
     }
     bad_pins = 0;
+    if (!strncmp(target, "/api/status", 11) && !strcmp(method, "GET")) { status(target, 1); return; }
     if (!strncmp(target, "/api/out", 8) && !strcmp(method, "GET")) { api_out(target); return; }
     if (!strncmp(target, "/api/key", 8) && !strcmp(method, "POST")) { api_key(target); return; }
     if (!strncmp(target, "/api/stop", 9) && !strcmp(method, "POST")) {

@@ -4,6 +4,7 @@
 #include "vfs_backend.h"
 #include "vfs.h"
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -134,6 +135,11 @@ int vfs_readdir(void *dp, vdirent *e)
         if (stat(full, &st) != 0) continue;
         e->isdir = S_ISDIR(st.st_mode);
         e->size = (uint32_t)st.st_size;
+        {
+            struct tm *t = localtime(&st.st_mtime);
+            e->fdt = t && t->tm_year >= 80 ? ((uint32_t)(((t->tm_year - 80) << 9) | ((t->tm_mon + 1) << 5) | t->tm_mday) << 16)
+                                           | (uint32_t)((t->tm_hour << 11) | (t->tm_min << 5) | (t->tm_sec / 2)) : 0;
+        }
         return 1;
     }
     return 0;

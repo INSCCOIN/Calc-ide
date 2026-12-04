@@ -1,6 +1,6 @@
 # CalcIDE packages
 
-**Packages here:** blocks, bigclock, calc, convert, ha, hexview, maze, mines, mqtt, notes, notify, rpn, rss, snake, theme-forest, theme-ocean, theme-sunset, timer, toolbox, weather, worldclock. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+**Packages here:** basic, bigclock, blocks, browse, calendar, db, ha, hexedit, mail, maze, mines, mqtt, notes, notify, rpn, rss, snake, theme-forest, theme-ocean, theme-sunset, timer, toolbox, ui, units, unzip, vault, weather, worldclock, zip. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
 
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.
@@ -24,10 +24,12 @@ pkg/
    desc: One line about it (under 80 characters)
    run: main.c
    needs: other-package
+   data: saves.txt
    ```
 
    - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/NAME.cbc`, so typing `NAME` runs it.
    - `needs:` (optional): packages to install first, separated by spaces.
+   - `data:` (optional): files that belong to the user once installed (up to 4, separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
 4. Check that it compiles on the PC build:
 
    ```bash
@@ -43,10 +45,11 @@ pkg/
 
 `make test` fails if `index.txt` is out of date, or if a package doesn't compile.
 
-## Scripts, settings pages and themes
+## Scripts, settings pages, themes and libraries
 
 Besides a program, a package can bring:
 
+- **A library.** Every `NAME.h` in the package is copied to `/include`, so any program can `#include <NAME.h>`. A package that uses it says `needs: NAME`. See [`ui`](ui/), [`notify`](notify/), [`db`](db/) and [`zip`](zip/).
 - **Scripts.** Every `NAME.sh` in the package is copied to `/bin`, so typing `NAME` runs it. See [`toolbox`](toolbox/).
 - **A settings page.** A `settings.txt` adds a page called *Package: NAME* to the `settings` app. One setting a line:
 

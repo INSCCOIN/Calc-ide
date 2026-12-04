@@ -1,0 +1,4 @@
+version: 1.0
+desc: A text web browser: browse URL, numbered links, back, find (Wi-Fi)
+run: browse.c
+needs: ui

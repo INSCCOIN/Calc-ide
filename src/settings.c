@@ -59,6 +59,7 @@ static const Item editor[] = {
     {"Tab size", "tabsize", S_CONF, T_INT, 1, 8, 1, 0, "spaces per Tab", 0, 0},
     {"Auto indent", "autoindent", S_CONF, T_BOOL, 0, 0, 0, 0, "new lines keep the indent", 0, 0},
     {"Auto close", "auto_close", S_CONF, T_BOOL, 0, 0, 0, 0, "type ( [ { \" and get the closing one", 0, 0},
+    {"Format on save", "fmt_save", S_CONF, T_BOOL, 0, 0, 0, 0, "tidy .c and .h files when saving (F8 any time)", 0, 0},
     {"Files open", "max_files", S_CONF, T_INT, 1, 8, 1, 0, "tabs in the editor at once", 0, 0},
     {0}
 };

@@ -17,6 +17,7 @@
  * division by zero, bad free, invalid instruction, user break (Ctrl+C).
  */
 #include "vm.h"
+#include "crypt.h"
 #include "net.h"
 #include "netvm.h"
 #include "wallclock.h"
@@ -71,6 +72,9 @@ typedef struct VM {
     uint32_t  funcs_size;
     const char *fnames;
     uint32_t  nfiles;
+    const uint8_t *vars;        /* the debugger's variable table */
+    uint32_t  vars_size;
+    int       dbg;              /* running under the debugger */
     const char *name;
     /* runtime */
     VFile     files[NFILES];
@@ -670,6 +674,13 @@ static int vm_fputs(VM *vm, int32_t h, const char *s, int n)
 /* ------------------------------------------------------------------ */
 
 static void vm_exec(VM *vm);
+static int dbg_is_line(uint32_t pc);
+static void dbg_event(VM *vm);
+static void dbg_start(VM *vm);
+static void dbg_end(void);
+static void vm_quit(VM *vm);
+static void keep_save(VM *vm);
+static void keep_restore(VM *vm);
 
 static int32_t vm_callback(VM *vm, uint32_t fn, int nargs, const int32_t *args)
 {
@@ -758,6 +769,7 @@ enum {
     SYS_NETCLOSE, SYS_NETLISTEN, SYS_NETACCEPT, SYS_UDPOPEN, SYS_UDPSEND, SYS_UDPRECV, SYS_PING, SYS_NETIP,
     SYS_HTTPGET, SYS_HTTPGETSTR, SYS_NETERROR,
     SYS_DATENOW = 222, SYS_DATESTR,
+    SYS_ENCBUF, SYS_DECBUF, SYS_GETPASS, SYS_SECRETPUT, SYS_SECRETGET, SYS_SHA256,
     SYS_COUNT
 };
 
@@ -1333,6 +1345,23 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
         return 1;
     }
     case SYS_DATESTR: wc_format((char *)vptr(vm, a[0], 20), 20, wc_now()); return wc_valid();
+    case SYS_ENCBUF:            /* encrypt_buf(in, n, out, cap, pass, bits) */
+        if (a[1] < 0 || a[3] < 0) return -1;
+        return crypt_seal(vstr(vm, a[4]), a[5], vptr(vm, a[0], (uint32_t)a[1]), a[1], vptr(vm, a[2], (uint32_t)a[3]), a[3]);
+    case SYS_DECBUF:            /* decrypt_buf(in, n, out, cap, pass) */
+        if (a[1] < 0 || a[3] < 0) return -1;
+        return crypt_open(vstr(vm, a[4]), vptr(vm, a[0], (uint32_t)a[1]), a[1], vptr(vm, a[2], (uint32_t)a[3]), a[3]);
+    case SYS_GETPASS:           /* getpass(prompt, buf, max) */
+        if (a[2] <= 0) return -1;
+        return crypt_getpass(vstr(vm, a[0]), (char *)vptr(vm, a[1], (uint32_t)a[2]), a[2]);
+    case SYS_SECRETPUT: crypt_secret_put(vstr(vm, a[0]), a[1]); return 0;
+    case SYS_SECRETGET:
+        if (a[1] <= 0) return 0;
+        return crypt_secret_get((char *)vptr(vm, a[0], (uint32_t)a[1]), a[1]);
+    case SYS_SHA256:
+        if (a[1] < 0) return -1;
+        crypt_sha256(vptr(vm, a[0], (uint32_t)a[1]), a[1], (unsigned char *)vptr(vm, a[2], 32));
+        return 0;
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;
     case SYS_REFRESH: con_flush(); return 0;
@@ -1435,13 +1464,13 @@ static void vm_exec(VM *vm)
     uint32_t memlim = vm->mem_size;
     uint32_t csize = vm->code_size;
     uint32_t opc = pc;
-    uint32_t budget = 4096;
+    uint32_t budget = vm->dbg ? 1 : 4096;
     int32_t a, b;
     uint32_t ua, ub;
     uint64_t la, lb;
 
 #define SYNC() do { vm->osp = osp; vm->pc = pc; vm->fp = fp; vm->sp = sp; vm->rec = rec; vm->lr = lr; vm->cur_op_pc = opc; \
-                     vm->icount += 4096 - budget; budget = 4096; } while (0)
+                     vm->icount += 4096 - budget; budget = vm->dbg ? 1 : 4096; } while (0)
 #define LOAD() do { osp = vm->osp; pc = vm->pc; fp = vm->fp; sp = vm->sp; rec = vm->rec; lr = vm->lr; } while (0)
 
 #if !defined(__GNUC__)
@@ -1747,6 +1776,18 @@ ostk_over:
         SYNC();
         vm_fail(vm, "expression stack overflow (recursion too deep?)");
 housekeeping:
+        if (vm->dbg) {          /* the debugger: look at every instruction */
+            vm->icount++;
+            if (dbg_is_line(pc)) {
+                SYNC();
+                dbg_event(vm);
+                LOAD();
+            }
+            budget = 1;
+            opc = pc;
+            if (pc >= csize) goto bad_pc;
+            goto *tab[code[pc++]];
+        }
         budget = 4096;
         vm->icount += 4096;
         if (hal_millis() - vm->last_poll >= 50) {
@@ -1769,7 +1810,7 @@ housekeeping:
 int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char **argv)
 {
     VM *vm;
-    uint32_t code_size, data_init, data_total, entry, nlines, nfuncs, fsize, nfiles, lsize;
+    uint32_t code_size, data_init, data_total, entry, nlines, nfuncs, fsize, nfiles, lsize, vsize;
     uint32_t off, want, stack;
     int i, rc;
     if (len < 48 || rd32(img) != CBC_MAGIC) { con_printf("%s: not a CalcIDE program (.cbc)\n", name); return -1; }
@@ -1783,6 +1824,7 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     fsize = rd32(img + 32);
     nfiles = rd32(img + 36);
     lsize = rd32(img + 40);
+    vsize = rd32(img + 44);
     off = 48;
     if (code_size > (uint32_t)len || data_init > (uint32_t)len || off + code_size + data_init + nlines * 8 + fsize + lsize > (uint32_t)len
         || entry >= code_size || data_init > data_total) {
@@ -1841,6 +1883,8 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     off += fsize;
     vm->fnames = (const char *)img + off;
     vm->nfiles = nfiles;
+    off += lsize;
+    if (vsize && off + vsize <= (uint32_t)len) { vm->vars = img + off; vm->vars_size = vsize; }
 
     vm->stack_limit = want - stack;
     vm->sp = want;
@@ -1875,6 +1919,8 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     vm_last.mem_size = want;
 
     g_vm = vm;
+    if (vm_debug_request) { vm_debug_request = 0; dbg_start(vm); }
+    if (vm_repl) keep_restore(vm);
     rc = setjmp(vm->jb);
     if (rc == 0) {
         vm_exec(vm);
@@ -1882,6 +1928,8 @@ int vm_run_image(const uint8_t *img, int len, const char *name, int argc, char *
     } else if (rc == 2) {
         report_error(vm);
     }
+    if (vm->dbg) dbg_end();
+    if (vm_repl && rc != 2) keep_save(vm);
     vm_last.instructions = vm->icount;
     vm_last.ms = hal_millis() - vm->t0;
     hal_tone_off();
@@ -1913,3 +1961,379 @@ int vm_run_file(const char *path, int argc, char **argv)
     free(img);
     return rc;
 }
+
+/* ------------------------------------------------------------------ */
+/* the debugger: `debug PROG.c` runs a program a line at a time         */
+/* ------------------------------------------------------------------ */
+
+int vm_debug_request;
+
+typedef struct { uint32_t pc; uint32_t line; } DbgLine;
+
+static DbgLine *dbg_lines;      /* the line table, sorted by pc */
+static int dbg_nlines;
+static int dbg_mode;            /* 0 run to a breakpoint, 1 step, 2 next, 3 finish, 4 to main */
+static uint32_t dbg_fp, dbg_last_line, dbg_last_pc;
+#define DBG_MAXBP 16
+static int dbg_bp[DBG_MAXBP], dbg_nbp;
+static char dbg_last_cmd[64];
+static char *dbg_src;           /* the source of the file now shown */
+static int dbg_src_len, dbg_src_file = -1;
+
+/* q in the debugger: end the program without an error report */
+static void vm_quit(VM *vm)
+{
+    vm->exit_code = -1;
+    con_puts("program stopped\n");
+    longjmp(vm->jb, 3);
+}
+
+static int dbg_cmp(const void *a, const void *b)
+{
+    uint32_t x = ((const DbgLine *)a)->pc, y = ((const DbgLine *)b)->pc;
+    return x < y ? -1 : x > y;
+}
+
+static void dbg_start(VM *vm)
+{
+    uint32_t i;
+    dbg_lines = (DbgLine *)malloc((vm->nlines + 1) * sizeof(DbgLine));
+    if (!dbg_lines) { con_puts("debug: out of memory\n"); return; }
+    for (i = 0; i < vm->nlines; i++) {
+        dbg_lines[i].pc = rd32(vm->lines + i * 8);
+        dbg_lines[i].line = rd32(vm->lines + i * 8 + 4);
+    }
+    dbg_nlines = (int)vm->nlines;
+    qsort(dbg_lines, (size_t)dbg_nlines, sizeof(DbgLine), dbg_cmp);
+    dbg_mode = 4;
+    dbg_nbp = 0;
+    dbg_last_line = 0;
+    dbg_last_cmd[0] = 0;
+    dbg_src_file = -1;
+    vm->dbg = 1;
+    con_puts("debugger: stops at main. h for help\n");
+    if (!vm->vars) con_puts("(no variable names in this program: compile it again)\n");
+}
+
+static void dbg_end(void)
+{
+    free(dbg_lines);
+    dbg_lines = 0;
+    free(dbg_src);
+    dbg_src = 0;
+    dbg_src_file = -1;
+}
+
+static int dbg_find(uint32_t pc)
+{
+    int lo = 0, hi = dbg_nlines - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (dbg_lines[m].pc == pc) return m;
+        if (dbg_lines[m].pc < pc) lo = m + 1; else hi = m - 1;
+    }
+    return -1;
+}
+
+static int dbg_is_line(uint32_t pc) { return dbg_lines && dbg_find(pc) >= 0; }
+
+/* the name of file number fi */
+static const char *dbg_fname(VM *vm, uint32_t fi)
+{
+    const char *f = vm->fnames;
+    uint32_t k;
+    if (fi >= vm->nfiles || !f) return vm->name;
+    for (k = 0; k < fi; k++) f += strlen(f) + 1;
+    return f;
+}
+
+/* prints source line n of file fi (marked when it is the current one) */
+static void dbg_show(VM *vm, uint32_t fi, int n, int cur)
+{
+    const char *s, *e;
+    int k;
+    if ((int)fi != dbg_src_file) {
+        free(dbg_src);
+        dbg_src = vfs_load(dbg_fname(vm, fi), &dbg_src_len, 0);
+        dbg_src_file = (int)fi;
+    }
+    if (!dbg_src || n < 1) return;
+    s = dbg_src;
+    for (k = 1; k < n && s < dbg_src + dbg_src_len; k++) {
+        s = memchr(s, '\n', (size_t)(dbg_src + dbg_src_len - s));
+        if (!s) return;
+        s++;
+    }
+    if (s >= dbg_src + dbg_src_len) return;
+    e = memchr(s, '\n', (size_t)(dbg_src + dbg_src_len - s));
+    if (!e) e = dbg_src + dbg_src_len;
+    if (cur) con_set_fg(14);
+    con_printf("%s%4d  %.*s\n", cur ? "->" : "  ", n, (int)(e - s), s);
+    if (cur) con_default_color();
+}
+
+/* a value of type code t at address a, for p and v */
+static void dbg_value(VM *vm, int t, uint32_t a, int sz)
+{
+    uint8_t *m = vm->mem;
+    if (a < CBC_DATA_BASE || a + (uint32_t)(sz > 0 ? sz : 1) > vm->mem_size) { con_puts("(not readable)"); return; }
+    switch (t) {
+    case 'c': con_printf("%d", (int8_t)m[a]); if (m[a] >= 32 && m[a] < 127) con_printf(" '%c'", m[a]); break;
+    case 'C': con_printf("%u", m[a]); if (m[a] >= 32 && m[a] < 127) con_printf(" '%c'", m[a]); break;
+    case 'h': con_printf("%d", (int16_t)(m[a] | m[a + 1] << 8)); break;
+    case 'H': con_printf("%u", (unsigned)(m[a] | m[a + 1] << 8)); break;
+    case 'i': con_printf("%d", (int32_t)rd32(m + a)); break;
+    case 'I': con_printf("%u", (unsigned)rd32(m + a)); break;
+    case 'l': case 'L': {
+        uint64_t v;
+        memcpy(&v, m + a, 8);
+        if (t == 'l') con_printf("%lld", (long long)v); else con_printf("%llu", (unsigned long long)v);
+        break;
+    }
+    case 'f': { float f; memcpy(&f, m + a, 4); con_printf("%g", (double)f); break; }
+    case 'd': { double d; memcpy(&d, m + a, 8); con_printf("%.10g", d); break; }
+    case 'z': {
+        uint32_t p = rd32(m + a), k;
+        con_printf("0x%x", (unsigned)p);
+        if (!p) { con_puts(" (null)"); break; }
+        if (p < CBC_DATA_BASE || p >= vm->mem_size) break;
+        con_puts(" \"");
+        for (k = 0; k < 48 && p + k < vm->mem_size && m[p + k]; k++) con_putc(m[p + k] >= 32 && m[p + k] < 127 ? (char)m[p + k] : '.');
+        con_puts(k == 48 ? "...\"" : "\"");
+        break;
+    }
+    case 'p': con_printf("0x%x", (unsigned)rd32(m + a)); break;
+    default: {
+        int k;
+        con_printf("(%d bytes:", sz);
+        for (k = 0; k < sz && k < 12; k++) con_printf(" %02x", m[a + k]);
+        con_puts(sz > 12 ? " ...)" : ")");
+    }
+    }
+}
+
+/* walks the variables visible at pc; name 0: all of them */
+static int dbg_vars(VM *vm, const char *name, int idx)
+{
+    uint32_t off = 0, pc = vm->pc;
+    int found = 0, pass;
+    for (pass = 1; pass >= 0; pass--) {         /* locals first, then globals */
+        off = 0;
+        while (off + 20 <= vm->vars_size) {
+            const uint8_t *e = vm->vars + off;
+            int kind = e[0], t = e[1], et = e[2], nl = e[3];
+            uint32_t a = rd32(e + 4), st = rd32(e + 8), en = rd32(e + 12), ce = rd32(e + 16);
+            int count = (int)(ce & 0xFFFF), esz = (int)(ce >> 16);
+            const char *nm = (const char *)e + 20;
+            off += 20u + (uint32_t)nl;
+            if ((kind != 0) != pass) continue;
+            if (kind && (pc < st || pc > en)) continue;
+            if (name && ((int)strlen(name) != nl || strncmp(name, nm, (size_t)nl))) continue;
+            if (kind == 1) a = vm->fp + a;
+            if (name && found) continue;        /* the innermost one */
+            found = 1;
+            con_set_fg(11);
+            con_printf("%.*s", nl, nm);
+            con_default_color();
+            if (t == 'a' || t == 's') {
+                if (idx >= 0 && t == 'a') {
+                    if (idx >= count) { con_printf("[%d]: out of range (%d)\n", idx, count); continue; }
+                    con_printf("[%d] = ", idx);
+                    dbg_value(vm, et, a + (uint32_t)(idx * esz), esz);
+                } else if (t == 's') {
+                    int k;
+                    con_puts(" = \"");
+                    for (k = 0; k < count && k < 60 && a + (uint32_t)k < vm->mem_size && vm->mem[a + k]; k++)
+                        con_putc(vm->mem[a + k] >= 32 && vm->mem[a + k] < 127 ? (char)vm->mem[a + k] : '.');
+                    con_puts(k == 60 ? "...\"" : "\"");
+                } else {
+                    int k;
+                    con_puts(" = {");
+                    for (k = 0; k < count && k < 8; k++) {
+                        if (k) con_puts(", ");
+                        dbg_value(vm, et, a + (uint32_t)(k * esz), esz);
+                    }
+                    con_puts(count > 8 ? ", ...}" : "}");
+                }
+            } else {
+                con_puts(" = ");
+                dbg_value(vm, t, a, esz);
+            }
+            con_putc('\n');
+        }
+    }
+    return found;
+}
+
+static void dbg_help(void)
+{
+    con_puts("s step (into calls)   n next (over calls)   f finish (to the caller)\n"
+             "c continue to a breakpoint   b N  break at line N   d N  delete it\n"
+             "b  list breakpoints   p NAME  print a variable (p a[3])   v  all variables\n"
+             "l  the lines around   w  where   q  stop the program   Enter repeats\n");
+}
+
+static void dbg_event(VM *vm)
+{
+    int i = dbg_find(vm->pc), k, stop = 0, line, flen;
+    uint32_t ln, fi;
+    const char *file, *func;
+    char buf[64];
+    if (i < 0) return;
+    ln = dbg_lines[i].line & 0xFFFFFF;
+    fi = dbg_lines[i].line >> 24;
+    for (k = 0; k < dbg_nbp; k++) if ((uint32_t)dbg_bp[k] == ln && (ln != dbg_last_line || vm->pc <= dbg_last_pc)) stop = 2;
+    if (!stop) {
+        int fresh = ln != dbg_last_line || vm->pc <= dbg_last_pc;
+        if (dbg_mode == 1 && fresh) stop = 1;
+        else if (dbg_mode == 2 && fresh && vm->fp >= dbg_fp) stop = 1;
+        else if (dbg_mode == 3 && vm->fp > dbg_fp) stop = 1;
+        else if (dbg_mode == 4) {
+            where(vm, vm->pc, &line, &file, &func, &flen);
+            if (func && flen == 4 && !strncmp(func, "main", 4)) stop = 1;
+        }
+    }
+    dbg_last_line = ln;
+    dbg_last_pc = vm->pc;
+    if (!stop) {
+        if (hal_millis() - vm->last_poll >= 50) {
+            vm->last_poll = hal_millis();
+            if (con_poll_break()) { dbg_mode = 1; con_puts("\n(break)\n"); stop = 1; }
+            con_flush();
+        }
+        if (!stop) return;
+    }
+    con_default_color();
+    if (con_x()) con_putc('\n');
+    if (stop == 2) con_printf("breakpoint, line %u\n", (unsigned)ln);
+    dbg_show(vm, fi, (int)ln, 1);
+    for (;;) {
+        char *a;
+        int n;
+        con_set_fg(8);
+        n = le_readline(buf, sizeof buf, "(debug) ", 0);
+        con_default_color();
+        if (n < 0) vm_quit(vm);
+        a = buf;
+        while (*a == ' ') a++;
+        if (!*a) { strcpy(buf, dbg_last_cmd); a = buf; }
+        else snprintf(dbg_last_cmd, sizeof dbg_last_cmd, "%s", a);
+        if (!*a || !strcmp(a, "s") || !strcmp(a, "step")) { dbg_mode = 1; return; }
+        if (!strcmp(a, "n") || !strcmp(a, "next")) { dbg_mode = 2; dbg_fp = vm->fp; return; }
+        if (!strcmp(a, "f") || !strcmp(a, "finish")) { dbg_mode = 3; dbg_fp = vm->fp; return; }
+        if (!strcmp(a, "c") || !strcmp(a, "cont")) { dbg_mode = 0; return; }
+        if (!strcmp(a, "q") || !strcmp(a, "quit")) vm_quit(vm);
+        if (!strcmp(a, "h") || !strcmp(a, "help") || !strcmp(a, "?")) { dbg_help(); continue; }
+        if (!strcmp(a, "w") || !strcmp(a, "where")) {
+            where(vm, vm->pc, &line, &file, &func, &flen);
+            con_printf("%s:%d in %.*s()\n", file, line, flen, func ? func : "?");
+            continue;
+        }
+        if (!strcmp(a, "l") || !strcmp(a, "list")) {
+            for (k = (int)ln - 4; k <= (int)ln + 4; k++) if (k > 0) dbg_show(vm, fi, k, k == (int)ln);
+            continue;
+        }
+        if (!strcmp(a, "v") || !strcmp(a, "vars")) {
+            if (!dbg_vars(vm, 0, -1)) con_puts("(no variables here)\n");
+            continue;
+        }
+        if (a[0] == 'p' && a[1] == ' ') {
+            char nm[41];
+            int idx = -1, j = 0;
+            a += 2;
+            while (*a == ' ') a++;
+            while (*a && *a != '[' && *a != ' ' && j < 40) nm[j++] = *a++;
+            nm[j] = 0;
+            if (*a == '[') idx = atoi(a + 1);
+            if (!dbg_vars(vm, nm, idx)) con_printf("no variable %s here\n", nm);
+            continue;
+        }
+        if (a[0] == 'b' && (a[1] == 0 || a[1] == ' ')) {
+            n = atoi(a + 1);
+            if (!n) {
+                if (!dbg_nbp) con_puts("no breakpoints\n");
+                for (k = 0; k < dbg_nbp; k++) con_printf("line %d\n", dbg_bp[k]);
+                continue;
+            }
+            for (k = 0; k < dbg_nlines && (dbg_lines[k].line & 0xFFFFFF) != (uint32_t)n; k++) ;
+            if (k == dbg_nlines) { con_printf("line %d has no code\n", n); continue; }
+            if (dbg_nbp < DBG_MAXBP) dbg_bp[dbg_nbp++] = n;
+            con_printf("breakpoint at line %d\n", n);
+            continue;
+        }
+        if (a[0] == 'd' && a[1] == ' ') {
+            n = atoi(a + 2);
+            for (k = 0; k < dbg_nbp && dbg_bp[k] != n; k++) ;
+            if (k == dbg_nbp) { con_printf("no breakpoint at line %d\n", n); continue; }
+            dbg_bp[k] = dbg_bp[--dbg_nbp];
+            continue;
+        }
+        con_puts("? h for help\n");
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* the c prompt (repl.c): globals keep their values from run to run,     */
+/* matched by name and size (numbers, arrays and structs; not pointers)  */
+/* ------------------------------------------------------------------ */
+
+int vm_repl;
+
+typedef struct { char name[41]; uint32_t size; uint8_t *data; } KeepVar;
+static KeepVar *keep;
+static int nkeep;
+
+void vm_repl_forget(void)
+{
+    int i;
+    for (i = 0; i < nkeep; i++) free(keep[i].data);
+    free(keep);
+    keep = 0;
+    nkeep = 0;
+}
+
+/* calls fn for each global in the variable table */
+static void each_global(VM *vm, void (*fn)(VM *, const char *, int, uint32_t, uint32_t))
+{
+    uint32_t off = 0;
+    while (vm->vars && off + 20 <= vm->vars_size) {
+        const uint8_t *e = vm->vars + off;
+        int nl = e[3];
+        uint32_t a = rd32(e + 4), ce = rd32(e + 16), size;
+        size = e[1] == 'a' || e[1] == 's' ? (ce & 0xFFFF) * (ce >> 16) : ce >> 16;
+        if (e[0] == 0 && e[1] != 'z' && e[1] != 'p' && size && a >= CBC_DATA_BASE && a + size <= vm->mem_size)
+            fn(vm, (const char *)e + 20, nl, a, size);
+        off += 20u + (uint32_t)nl;
+    }
+}
+
+static void keep_one(VM *vm, const char *nm, int nl, uint32_t a, uint32_t size)
+{
+    KeepVar *k = (KeepVar *)realloc(keep, (size_t)(nkeep + 1) * sizeof(KeepVar));
+    if (!k) return;
+    keep = k;
+    k += nkeep;
+    k->data = (uint8_t *)malloc(size);
+    if (!k->data) return;
+    memcpy(k->name, nm, (size_t)nl);
+    k->name[nl] = 0;
+    k->size = size;
+    memcpy(k->data, vm->mem + a, size);
+    nkeep++;
+}
+
+static void keep_save(VM *vm)
+{
+    vm_repl_forget();
+    each_global(vm, keep_one);
+}
+
+static void restore_one(VM *vm, const char *nm, int nl, uint32_t a, uint32_t size)
+{
+    int i;
+    for (i = 0; i < nkeep; i++)
+        if ((int)strlen(keep[i].name) == nl && !strncmp(keep[i].name, nm, (size_t)nl) && keep[i].size == size)
+            memcpy(vm->mem + a, keep[i].data, size);
+}
+
+static void keep_restore(VM *vm) { each_global(vm, restore_one); }

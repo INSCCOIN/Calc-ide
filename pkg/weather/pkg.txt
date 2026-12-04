@@ -1,3 +1,4 @@
-version: 1.0
-desc: Weather from wttr.in: weather [PLACE]
+version: 2.0
+desc: Weather dashboard from wttr.in; weather summary sends it to your phone
 run: weather.c
+needs: notify

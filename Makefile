@@ -11,7 +11,7 @@ CORE = src/crypt.c platform/picocalc/fonts.c src/console.c src/lineedit.c src/co
 POSIX = platform/posix/hal_posix.c platform/posix/vfs_posix.c platform/posix/diskio_posix.c $(FFOBJ) $(NET) $(TLSLIB)
 FFOBJ = $(B)/ff.o $(B)/ffunicode.o
 NET   = src/net_common.c src/netcfg.c src/tls.c src/http.c src/netvm.c src/sntp.c platform/posix/net_posix.c
-APP   = src/shell.c src/script.c src/settings.c src/cron.c src/top.c src/make.c src/share.c src/fm.c src/editor.c src/tracker.c src/xfer.c src/main.c platform/posix/main_posix.c $(B)/embedded.c \
+APP   = src/shell.c src/script.c src/settings.c src/cron.c src/top.c src/make.c src/share.c src/fm.c src/fmt.c src/repl.c src/learn.c src/editor.c src/tracker.c src/xfer.c src/main.c platform/posix/main_posix.c $(B)/embedded.c \
         src/netcmds.c src/httpd.c src/pkg.c src/update.c
 
 # HTTPS: mbedTLS from the pico-sdk (or MBEDTLS=/path); without it wget is HTTP only

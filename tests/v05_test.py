@@ -154,6 +154,13 @@ def test_pkg(work):
     check("pkg/index.txt up to date", r.returncode == 0, r.stderr)
     sd2 = os.path.join(work, "sd-pkg2")
     shutil.copytree(real, os.path.join(sd2, "pkg"))
+    os.makedirs(os.path.join(sd2, "include"), exist_ok=True)
+    for name in os.listdir(real):       # headers of packages others need, as pkg install puts them
+        d = os.path.join(real, name)
+        if os.path.isdir(d):
+            for f in os.listdir(d):
+                if f.endswith(".h"):
+                    shutil.copy(os.path.join(d, f), os.path.join(sd2, "include", f))
     for name in sorted(os.listdir(real)):
         d = os.path.join(real, name)
         if not os.path.isdir(d):

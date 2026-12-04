@@ -45,6 +45,8 @@ typedef struct {
     int nfiles;
     char needs[4][32];
     int nneeds;
+    char data[4][48];          /* files the user changes: kept on upgrade and remove */
+    int ndata;
 } Pkg;
 
 static Pkg *pk;         /* the index */
@@ -100,6 +102,11 @@ static void parse_index(char *txt)
         else if (!strcmp(k, "version")) snprintf(cur->version, sizeof cur->version, "%s", v);
         else if (!strcmp(k, "desc")) snprintf(cur->desc, sizeof cur->desc, "%s", v);
         else if (!strcmp(k, "run")) { if (valid_file(v)) snprintf(cur->run, sizeof cur->run, "%s", v); }
+        else if (!strcmp(k, "data")) {
+            char *w = strtok(v, " ,");
+            for (; w; w = strtok(0, " ,"))
+                if (cur->ndata < 4 && valid_file(w) && strlen(w) < 48) strcpy(cur->data[cur->ndata++], w);
+        }
         else if (!strcmp(k, "files") || !strcmp(k, "needs")) {
             char *w = strtok(v, " ,");
             for (; w; w = strtok(0, " ,")) {
@@ -189,6 +196,13 @@ static int install_named(const char *name, int depth)
     return install_one(p, depth);
 }
 
+static int is_data(const Pkg *p, const char *f)
+{
+    int i;
+    for (i = 0; i < p->ndata; i++) if (!strcmp(p->data[i], f)) return 1;
+    return 0;
+}
+
 static int install_one(Pkg *p, int depth)
 {
     char dir[VFS_PATH], path[VFS_PATH], url[300], err[160];
@@ -211,18 +225,24 @@ static int install_one(Pkg *p, int depth)
             vfs_mkdirs(path);
             *slash = '/';
         }
+        if (is_data(p, p->files[i]) && vfs_stat(path, 0, 0)) {   /* the user's own data stays */
+            con_printf("  %s (kept)\n", p->files[i]);
+            continue;
+        }
         snprintf(url, sizeof url, "%s/%s/%s", g_net.pkg_repo, p->name, p->files[i]);
         con_printf("  %s\n", p->files[i]);
         con_flush();
         if (net_fetch(url, path, 1, err, sizeof err)) { con_printf("pkg: %s: %s\n", p->files[i], err); return 1; }
     }
-    /* a package's scripts (NAME.sh) go to /bin, its themes to /bin/themes */
+    /* a package's scripts (NAME.sh) go to /bin, its themes to /bin/themes,
+     * its headers (NAME.h) to /include for programs to #include */
     for (i = 0; i < p->nfiles; i++) {
         const char *f = p->files[i], *base = strrchr(f, '/') ? strrchr(f, '/') + 1 : f;
         size_t l = strlen(base);
         char to[VFS_PATH];
         if (l > 3 && !strcasecmp(base + l - 3, ".sh")) snprintf(to, sizeof to, "/bin/%s", base);
         else if (l > 6 && !strcasecmp(base + l - 6, ".theme")) { vfs_mkdirs("/bin/themes"); snprintf(to, sizeof to, "/bin/themes/%s", base); }
+        else if (l > 2 && !strcasecmp(base + l - 2, ".h")) { vfs_mkdirs("/include"); snprintf(to, sizeof to, "/include/%s", base); }
         else continue;
         snprintf(path, sizeof path, "%.*s/%.47s", (int)(sizeof path) - 50, dir, f);
         if (vfs_copy(path, to)) con_printf("  %s -> %s\n", base, to);
@@ -345,6 +365,7 @@ static void unlink_extras(const char *name)
         char to[VFS_PATH];
         if (l > 3 && !strcasecmp(e.name + l - 3, ".sh")) snprintf(to, sizeof to, "/bin/%s", e.name);
         else if (l > 6 && !strcasecmp(e.name + l - 6, ".theme")) snprintf(to, sizeof to, "/bin/themes/%s", e.name);
+        else if (l > 2 && !strcasecmp(e.name + l - 2, ".h")) snprintf(to, sizeof to, "/include/%s", e.name);
         else continue;
         vfs_remove(to);
     }
@@ -377,7 +398,37 @@ static int remove_one(const char *name, int ask)
     }
     unlink_extras(name);
     snprintf(path, sizeof path, PKG_ROOT "/%s", name);
-    if (!rm_tree(path)) { con_printf("pkg: cannot remove %s: %s\n", path, vfs_error()); return 1; }
+    {
+        Pkg *p = find(name);
+        int j, kept = 0;
+        for (j = 0; p && j < p->ndata; j++) {    /* the user's data stays in /pkg/NAME */
+            char f[VFS_PATH];
+            snprintf(f, sizeof f, "%.100s/%.47s", path, p->data[j]);
+            if (vfs_stat(f, 0, 0)) kept++;
+        }
+        if (kept) {
+            void *d;
+            vdirent e;
+            char c[VFS_PATH];
+            int again = 1;
+            while (again && (d = vfs_opendir(path))) {
+                again = 0;
+                while (vfs_readdir(d, &e) == 1) {
+                    int keep = 0;
+                    for (j = 0; j < p->ndata; j++) if (!strcmp(p->data[j], e.name)) keep = 1;
+                    if (keep || !strcmp(e.name, ".") || !strcmp(e.name, "..")) continue;
+                    snprintf(c, sizeof c, "%.100s/%.50s", path, e.name);
+                    vfs_closedir(d);
+                    d = 0;
+                    if (!rm_tree(c)) { con_printf("pkg: cannot remove %s: %s\n", c, vfs_error()); return 1; }
+                    again = 1;
+                    break;
+                }
+                if (d) vfs_closedir(d);
+            }
+            con_printf("kept your data in %s\n", path);
+        } else if (!rm_tree(path)) { con_printf("pkg: cannot remove %s: %s\n", path, vfs_error()); return 1; }
+    }
     snprintf(path, sizeof path, "/bin/%s.cbc", name);
     vfs_remove(path);
     memmove(inst_name[k], inst_name[k + 1], (size_t)(ninst - k - 1) * sizeof inst_name[0]);

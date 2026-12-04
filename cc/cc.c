@@ -190,6 +190,7 @@ struct Sym {
     int depth;        /* scope depth */
     Sym *shadow;      /* outer binding of the same name */
     Sym *scnext;      /* next symbol in the same scope */
+    int dbg;          /* its entry in the debugger's variable table + 1 */
 };
 
 struct Tag {
@@ -530,11 +531,14 @@ int *grow_ints(int *buf, int *cap, int need)
     int *nb;
     int nc = *cap;
     if (need <= nc) return buf;
+    if (nc < 16) nc = 16;
     while (nc < need) nc = nc * 2;
     nb = (int *)malloc(nc * 4);
     if (!nb) fatal("out of memory");
-    memcpy(nb, buf, *cap * 4);
-    free(buf);
+    if (buf) {
+        memcpy(nb, buf, *cap * 4);
+        free(buf);
+    }
     *cap = nc;
     return nb;
 }
@@ -2369,6 +2373,64 @@ void emit_fn_ref(int o, Sym *s)
 /* scopes and symbols                                                  */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* the debugger's variable table: name, type, where, and the code range  */
+/* it is visible in. Entry: DV_N ints (see dbg_var), names in dvnames.   */
+/* ------------------------------------------------------------------ */
+#define DV_N 10
+int *dvars;
+int ndvars;
+int dvcap;
+char *dvnames;
+int dvnpos;
+int dvncap;
+int g_base_data;
+int g_base_bss;
+int dbg_info;      /* -g: write the variable table */
+
+/* a one-letter type code for the debugger */
+int dbg_tcode(Type *t)
+{
+    int k = t->kind;
+    if (k == T_CHAR) return t->uns ? 'C' : 'c';
+    if (k == T_SHORT) return t->uns ? 'H' : 'h';
+    if (k == T_INT) return t->uns ? 'I' : 'i';
+    if (k == T_LLONG) return t->uns ? 'L' : 'l';
+    if (k == T_FLOAT) return 'f';
+    if (k == T_DOUBLE) return 'd';
+    if (k == T_PTR) return t->base && t->base->kind == T_CHAR ? 'z' : 'p';
+    if (k == T_ARRAY) return t->base && t->base->kind == T_CHAR ? 's' : 'a';
+    if (k == T_STRUCT) return 'r';
+    return '?';
+}
+
+/* kind: 0 a global, 1 a local (frame offset), 2 a static inside a function */
+void dbg_var(Sym *s, int kind)
+{
+    int *e;
+    int n = s->name->len;
+    Type *t = s->type;
+    if (!dbg_info || nocode_depth || n > 40) return;
+    dvars = grow_ints(dvars, &dvcap, (ndvars + 1) * DV_N);
+    if (dvnpos + n + 1 > dvncap) dvnames = grow(dvnames, &dvncap, dvnpos + n + 1);
+    e = dvars + ndvars * DV_N;
+    e[0] = kind;
+    e[1] = dbg_tcode(t);
+    e[2] = t->kind == T_ARRAY ? dbg_tcode(t->base) : 0;
+    e[3] = t->kind == T_ARRAY ? t->len : 0;
+    e[4] = s->addr;
+    e[5] = s->seg;
+    e[6] = kind ? cpos : 0;
+    e[7] = kind ? -1 : 0x7FFFFFFF;
+    e[8] = dvnpos;
+    e[9] = t->kind == T_ARRAY ? t->base->size : t->size;
+    memcpy(dvnames + dvnpos, s->name->name, n);
+    dvnames[dvnpos + n] = 0;
+    dvnpos = dvnpos + n + 1;
+    ndvars++;
+    if (kind) s->dbg = ndvars;
+}
+
 void enter_scope(void)
 {
     depth++;
@@ -2383,6 +2445,7 @@ void leave_scope(void)
     Tag *t = scope_tags[depth];
     while (s) {
         Sym *nx = s->scnext;
+        if (s->dbg) dvars[(s->dbg - 1) * DV_N + 7] = cpos;
         s->name->sym = s->shadow;
         /* globals declared from a block were put in scope 0, so everything
          * here is a local, a block typedef or an enum constant */
@@ -4362,6 +4425,7 @@ void local_decl(void)
                 s = add_sym(name, S_GLOBAL, t);
                 s->addr = alloc_global(t, tok.kind == '=', &seg);
                 s->seg = seg;
+                dbg_var(s, depth > 0 ? 2 : 0);
                 if (accept('=')) {
                     sv = static_init;
                     static_init = 1;
@@ -4380,6 +4444,8 @@ void local_decl(void)
             if (t->kind == T_VOID) error("variable of type void");
             s = add_sym(name, S_LOCAL, t);
             s->addr = alloc_local(t);
+            dbg_var(s, 1);
+            if (tok.kind == '=') emit_line();
             if (accept('=')) local_init(t, s->addr);
         }
         if (!accept(',')) break;
@@ -4427,6 +4493,7 @@ void func_body(Sym *fs, Type *ft)
         if (p->name) {
             s = add_sym(p->name, S_LOCAL, p->type);
             s->addr = off;
+            dbg_var(s, 1);
         }
     }
     if (frame_size > frame_max) frame_max = frame_size;
@@ -4524,6 +4591,7 @@ void top_decl(void)
                 } else {
                     s->addr = alloc_global(t, tok.kind == '=', &seg);
                     s->seg = seg;
+                    dbg_var(s, 0);
                 }
             }
             if (accept('=')) {
@@ -4613,12 +4681,20 @@ void w4(FILE *f, int v)
     fwrite(b, 1, 4, f);
 }
 
+void out_b(FILE *f, int v)
+{
+    char b[1];
+    b[0] = v & 255;
+    fwrite(b, 1, 1, f);
+}
+
 int write_output(char *path, int entry)
 {
     FILE *f = fopen(path, "wb");
     int i;
     int n;
     int lsize;
+    int vsize;
     if (!f) {
         printf("cc: cannot write %s\n", path);
         return 0;
@@ -4636,7 +4712,9 @@ int write_output(char *path, int entry)
     w4(f, fpos);
     w4(f, nfiles);
     w4(f, lsize);
-    w4(f, 0);
+    vsize = 0;
+    for (i = 0; i < ndvars; i++) vsize = vsize + 20 + strlen(dvnames + dvars[i * DV_N + 8]);
+    w4(f, vsize);
     fwrite(code, 1, cpos, f);
     if (spos) fwrite(strseg, 1, spos, f);
     if (dpos) fwrite(dataseg, 1, dpos, f);
@@ -4649,13 +4727,29 @@ int write_output(char *path, int entry)
         n = strlen(fnames[i]);
         fwrite(fnames[i], 1, n + 1, f);
     }
+    for (i = 0; i < ndvars; i++) {
+        int *e = dvars + i * DV_N;
+        int a = e[4];
+        char *nm = dvnames + e[8];
+        if (e[0] != 1) a = a + (e[5] == SEG_DATA ? g_base_data : g_base_bss);
+        n = strlen(nm);
+        out_b(f, e[0]);
+        out_b(f, e[1]);
+        out_b(f, e[2]);
+        out_b(f, n);
+        w4(f, a);
+        w4(f, e[6]);
+        w4(f, e[7] < 0 ? cpos : e[7]);
+        w4(f, (e[3] & 65535) | (e[9] << 16));
+        fwrite(nm, 1, n, f);
+    }
     fclose(f);
     return 1;
 }
 
 void usage(void)
 {
-    printf("usage: cc file.c [-o out.cbc] [-v]\n");
+    printf("usage: cc file.c [-o out.cbc] [-v] [-g]\n");
     exit(2);
 }
 
@@ -4676,6 +4770,7 @@ void reset_globals(void)
     relocs = 0; nrelocs = 0; rcap = 0;
     lines = 0; nlines = 0; lcap = 0; last_line = 0; last_lfile = 0;
     ftab = 0; fpos = 0; fcap = 0; nfuncs = 0;
+    dvars = 0; ndvars = 0; dvcap = 0; dvnames = 0; dvnpos = 0; dvncap = 0; dbg_info = 0;
     nhist = 0; nocode_depth = 0; last_was_lea = -1;
     lv = 0; pending_fn = 0; depth = 0;
     memset(scope_syms, 0, sizeof(scope_syms));
@@ -4708,6 +4803,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { i++; out = argv[i]; }
         else if (strcmp(argv[i], "-v") == 0) verbose = 1;
+        else if (strcmp(argv[i], "-g") == 0) dbg_info = 1;
         else if (argv[i][0] == '-') usage();
         else in = argv[i];
     }
@@ -4822,6 +4918,8 @@ int main(int argc, char **argv)
         else put4(pos, get4(pos) + base_bss);
     }
     bss = (bss + 3) & ~3;
+    g_base_data = base_data;
+    g_base_bss = base_bss;
 
     /* execution starts at 0: the jump into the initialiser chain */
     if (!write_output(out, 0)) exit(1);

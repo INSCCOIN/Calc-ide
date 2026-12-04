@@ -2,11 +2,15 @@
 //   rss            pick a feed, then a headline to read its summary
 //   rss NAME|URL   headlines of one feed, printed
 //   rss feeds      where the feed list is
+//   rss check [WORD...]   new headlines that mention a keyword (from the
+//                  settings, or the words given) are printed and sent with
+//                  notify; for cron: cron add every 1h rss check
 // Feeds: /bin/settings/rss.txt, one per line: name | url
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <picocalc.h>
+#include <notify.h>
 
 #define CFG "/bin/settings/rss.cfg"
 #define FEEDS "/bin/settings/rss.txt"
@@ -14,7 +18,11 @@
 #define MAXI 40
 
 char fname[MAXF][24], furl[MAXF][120];
-int nfeed, maxkb = 24, maxitems = 20;
+int nfeed, maxkb = 24, maxitems = 20, send = 1;
+char keywords[160];
+#define SEEN "/bin/settings/rss-seen.txt"
+#define MAXSEEN 400
+int seen[MAXSEEN], nseen;
 char *buf;
 char title[MAXI][100];
 char *summ[MAXI];
@@ -34,11 +42,14 @@ void load(void)
     int v;
     FILE *f = fopen(CFG, "r");
     if (f) {
-        while (fgets(line, sizeof line, f))
+        while (fgets(line, sizeof line, f)) {
+            if (!strncmp(line, "keywords ", 9)) { strncpy(keywords, line + 9, 159); trim(keywords); continue; }
             if (sscanf(line, "%15s %d", k, &v) == 2) {
                 if (!strcmp(k, "max") && v >= 4 && v <= 48) maxkb = v;
                 if (!strcmp(k, "count") && v >= 5 && v <= MAXI) maxitems = v;
+                if (!strcmp(k, "notify")) send = v;
             }
+        }
         fclose(f);
     }
     f = fopen(FEEDS, "r");
@@ -285,6 +296,90 @@ int read_feed(int f)
     }
 }
 
+int hash(char *s)
+{
+    unsigned h = 5381;
+    while (*s) h = h * 33 + (unsigned char)*s++;
+    return h & 0x7FFFFFFF;
+}
+
+void load_seen(void)
+{
+    char line[24];
+    FILE *f = fopen(SEEN, "r");
+    nseen = 0;
+    if (!f) return;
+    while (nseen < MAXSEEN && fgets(line, sizeof line, f)) seen[nseen++] = strtol(line, 0, 16);
+    fclose(f);
+}
+
+void save_seen(void)
+{
+    FILE *f = fopen(SEEN, "w");
+    int i;
+    if (!f) return;
+    for (i = 0; i < nseen; i++) fprintf(f, "%x\n", seen[i]);
+    fclose(f);
+}
+
+int was_seen(int h)
+{
+    int i;
+    for (i = 0; i < nseen; i++) if (seen[i] == h) return 1;
+    if (nseen == MAXSEEN) { memmove(seen, seen + 1, (MAXSEEN - 1) * sizeof(int)); nseen--; }
+    seen[nseen++] = h;
+    return 0;
+}
+
+// does text mention one of the words (space or comma separated)?
+int mentions(char *text, char *words)
+{
+    char w[40], *p = words, low[100];
+    int n, i;
+    for (i = 0; text[i] && i < 99; i++) low[i] = tolower(text[i]);
+    low[i] = 0;
+    while (*p) {
+        while (*p == ' ' || *p == ',') p++;
+        n = 0;
+        while (*p && *p != ' ' && *p != ',' && n < 39) w[n++] = tolower(*p++);
+        w[n] = 0;
+        if (n && strstr(low, w)) return 1;
+    }
+    return 0;
+}
+
+int check(char *words)
+{
+    int f, i, found = 0, sent = 0, failed = 0;
+    char msg[160];
+    if (!words[0]) {
+        printf("rss check: no keywords. Set them in settings -> rss,\nor: rss check WORD [WORD...]\n");
+        return 1;
+    }
+    load_seen();
+    for (f = 0; f < nfeed; f++) {
+        if (fetch(furl[f]) < 0) { printf("%s: %s\n", fname[f], err); failed++; continue; }
+        for (i = 0; i < nitem; i++) {
+            if (!mentions(title[i], words)) continue;
+            if (was_seen(hash(title[i]))) continue;
+            found++;
+            textcolor(BRIGHT_GREEN);
+            printf("%s: ", fname[f]);
+            textcolor(WHITE);
+            printf("%s\n", title[i]);
+            if (send && sent < 5) {
+                sprintf(msg, "RSS %.24s", fname[f]);
+                if (notify_send(msg, title[i])) { printf("  (not sent: %s)\n", nt_err); send = 0; }
+                else sent++;
+            }
+        }
+    }
+    save_seen();
+    if (!found) printf("nothing new about: %s\n", words);
+    else if (sent) printf("%d sent with notify\n", sent);
+    return failed == nfeed ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     int i, f, sel = 0;
@@ -296,6 +391,12 @@ int main(int argc, char **argv)
     }
     buf = malloc(maxkb * 1024 + 1);
     if (!buf) { printf("rss: not enough memory\n"); return 1; }
+    if (argc >= 2 && !strcmp(argv[1], "check")) {
+        char words[160];
+        words[0] = 0;
+        for (i = 2; i < argc; i++) { if (i > 2) strcat(words, " "); strncat(words, argv[i], 150 - strlen(words)); }
+        return check(words[0] ? words : keywords);
+    }
     if (argc >= 2) {
         char *url = argv[1];
         for (i = 0; i < nfeed; i++) if (!strcasecmp(fname[i], argv[1])) url = furl[i];

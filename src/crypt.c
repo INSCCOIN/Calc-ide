@@ -363,6 +363,97 @@ static int do_decrypt(const char *in, const char *out, int show)
     return 0;
 }
 
+static void fresh_salt(uint8_t hdr[HDR], const void *extra, int n)
+{
+    sha256 s;
+    uint8_t r[32];
+    uint32_t v;
+    int i;
+    sha_init(&s);
+    for (i = 0; i < 16; i++) { v = hal_random32(); sha_update(&s, &v, 4); }
+    v = hal_millis(); sha_update(&s, &v, 4);
+    if (n > 0) sha_update(&s, extra, (size_t)(n > 64 ? 64 : n));
+    sha_final(&s, r);
+    memcpy(hdr + 14, r, 16);
+    memcpy(hdr + 30, r + 16, 12);
+}
+
+int crypt_seal(const char *pass, int bits, const void *in, int n, void *out, int cap)
+{
+    uint8_t *o = (uint8_t *)out;
+    Keys k;
+    if (bits != 128 && bits != 256 && bits != 512) bits = 256;
+    if (n < 0 || cap < HDR + n + 32 || !pass) return -1;
+    memcpy(o, MAGIC, 8);
+    put16(o + 8, (unsigned)bits);
+    put32(o + 10, ROUNDS);
+    fresh_salt(o, in, n);
+    derive(&k, pass, bits, o + 14, o + 30, ROUNDS);
+    memmove(o + HDR, in, (size_t)n);
+    crypt_buf(&k, o + HDR, n);
+    sha_update(&k.mac.in, o, (size_t)(HDR + n));
+    hmac_final(&k.mac, o + HDR + n);
+    memset(&k, 0, sizeof k);
+    return HDR + n + 32;
+}
+
+int crypt_open(const char *pass, const void *in, int n, void *out, int cap)
+{
+    const uint8_t *p = (const uint8_t *)in;
+    uint8_t want[32];
+    Keys k;
+    int bits, body = n - HDR - 32, i, diff = 0;
+    uint32_t rounds;
+    if (n < HDR + 32 || memcmp(p, MAGIC, 8) || !pass) return -1;
+    bits = p[8] | p[9] << 8;
+    rounds = le32(p + 10);
+    if ((bits != 128 && bits != 256 && bits != 512) || rounds < 1000 || rounds > 10000000) return -1;
+    if (cap < body) return -1;
+    derive(&k, pass, bits, p + 14, p + 30, rounds);
+    sha_update(&k.mac.in, p, (size_t)(HDR + body));
+    hmac_final(&k.mac, want);
+    for (i = 0; i < 32; i++) diff |= want[i] ^ p[HDR + body + i];
+    if (diff) { memset(&k, 0, sizeof k); return -2; }
+    memmove(out, p + HDR, (size_t)body);
+    crypt_buf(&k, (uint8_t *)out, body);
+    memset(&k, 0, sizeof k);
+    return body;
+}
+
+int crypt_getpass(const char *prompt, char *out, int cap) { return read_secret(prompt, out, cap); }
+
+void crypt_sha256(const void *data, int n, unsigned char out[32])
+{
+    sha256 s;
+    sha_init(&s);
+    sha_update(&s, data, (size_t)n);
+    sha_final(&s, out);
+}
+
+static char secret[96];
+static uint32_t secret_until;
+
+void crypt_secret_put(const char *s, int minutes)
+{
+    memset(secret, 0, sizeof secret);
+    secret_until = 0;
+    if (!s || !*s || minutes <= 0) return;
+    snprintf(secret, sizeof secret, "%s", s);
+    secret_until = hal_millis() + (uint32_t)minutes * 60000u;
+    if (!secret_until) secret_until = 1;
+}
+
+int crypt_secret_get(char *out, int cap)
+{
+    if (!secret[0] || (int32_t)(hal_millis() - secret_until) >= 0) {
+        memset(secret, 0, sizeof secret);
+        if (cap > 0) out[0] = 0;
+        return 0;
+    }
+    snprintf(out, (size_t)cap, "%s", secret);
+    return 1;
+}
+
 int c_encrypt(int argc, char **argv)
 {
     char in[VFS_PATH], out[VFS_PATH];

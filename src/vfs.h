@@ -18,6 +18,7 @@ typedef struct {
     char     name[128];
     int      isdir;
     uint32_t size;
+    uint32_t fdt;          /* modified: FAT date<<16 | FAT time, 0 if unknown */
 } vdirent;
 
 int    vfs_mount(void);

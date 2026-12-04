@@ -13,6 +13,9 @@
 #include "make.h"
 #include "share.h"
 #include "fm.h"
+#include "fmt.h"
+#include "repl.h"
+#include "learn.h"
 #include "crypt.h"
 #include "console.h"
 #include "config.h"
@@ -1436,10 +1439,13 @@ static int cc_hook(const char *s, int n)
     return n;
 }
 
+int shell_compile_g;    /* 1: the next compile adds debug info (-g) */
+
 int shell_compile(const char *src, char *out, int *errline)
 {
     char in[VFS_PATH];
-    char *argv[5];
+    char *argv[6];
+    int ac = 4;
     int rc;
     size_t l;
     uint32_t t0;
@@ -1454,6 +1460,7 @@ int shell_compile(const char *src, char *out, int *errline)
     argv[2] = "-o";
     argv[3] = out;
     argv[4] = 0;
+    if (shell_compile_g) { argv[ac++] = "-g"; argv[ac] = 0; shell_compile_g = 0; }
     if (errline) *errline = 0;
     shell_err_file[0] = 0;
     err_line_out = errline;
@@ -1461,7 +1468,7 @@ int shell_compile(const char *src, char *out, int *errline)
     cc_out_hook = cc_hook;
     clock_run();
     t0 = hal_millis();
-    rc = cc_compile(4, argv);
+    rc = cc_compile(ac, argv);
     clock_idle();
     cc_out_hook = 0;
     err_line_out = 0;
@@ -1541,6 +1548,27 @@ static int c_run(int argc, char **argv)
     }
     rc = run_program(p, argc - 1, argv + 1);
     return rc;
+}
+
+/* debug PROG.c [ARGS]: run it under the debugger (see vm.c) */
+static int c_debug_cmd(int argc, char **argv)
+{
+    char p[VFS_PATH], out[VFS_PATH];
+    int line;
+    size_t l;
+    if (argc < 2) {
+        con_puts("usage: debug PROG.c [ARGS...]\n"
+                 "stops at main; then s step, n next, c continue, b N breakpoint, p NAME, v, h help\n");
+        return 1;
+    }
+    if (!need_sd("debug")) return 1;
+    if (!resolve("debug", argv[1], p)) return 1;
+    l = strlen(p);
+    if (!(l > 2 && !strcasecmp(p + l - 2, ".c"))) { con_puts("debug: give the .c file\n"); return 1; }
+    shell_compile_g = 1;
+    if (shell_compile(p, out, &line) != 0) return 1;
+    vm_debug_request = 1;
+    return run_program(out, argc - 1, argv + 1);
 }
 
 static int c_install(int argc, char **argv)
@@ -1798,6 +1826,7 @@ static const Cmd cmds[] = {
     {"screenshot", c_screenshot, "screenshot", "save the screen in /files/screenshots (or press Ctrl+F2)"},
     {"encrypt", c_encrypt, "encrypt FILE [-b 128|256|512]", "lock a file with a password: FILE.enc (ChaCha20)"},
     {"decrypt", c_encrypt, "decrypt FILE.enc [-o OUT] [-c]", "unlock a file made by encrypt (-c shows it)"},
+    {"fmt", c_fmt, "fmt [-c] FILE.c...", "tidy the indentation and spacing of C files"},
     {"fm", c_fm, "fm [DIR] [DIR]", "two-pane file manager: copy, move, delete, rename, edit, run"},
     {"share", c_share, "share receive | share FILE [HOST]", "send a file to another PicoCalc on the same Wi-Fi"},
     {"make", c_make, "make [run|clean|new DIR]", "build the program listed in project.txt (several .c files)"},
@@ -1837,6 +1866,9 @@ static const Cmd cmds[] = {
     {"ed", c_edit, "ed [FILE...]", "same as edit"},
     {"cc", c_cc, "cc FILE.c [-o OUT] [-v]", "compile C to bytecode (.cbc)"},
     {"run", c_run, "run PROG [ARGS]", "run a .cbc (compiles a .c first)"},
+    {"debug", c_debug_cmd, "debug PROG.c [ARGS]", "run a program a line at a time: step, breakpoints, variables"},
+    {"c", c_repl, "c", "a C prompt: type C, it runs at once (.help)"},
+    {"learn", c_learn, "learn [N|next|check|hint]", "a C tutorial with exercises the IDE checks"},
     {"install", c_install, "install [-f]", "write examples and compiler source to the SD card"},
     {"pf", c_pf, "pf set|store|get|view|list|dump|free|wipe|format|tree|run", "the flash page file (768 KB)"},
     {0, 0, 0, 0}

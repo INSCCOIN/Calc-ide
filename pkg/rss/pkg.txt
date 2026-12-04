@@ -1,3 +1,4 @@
-version: 1.0
-desc: RSS/Atom reader: headlines from a few feeds (Wi-Fi)
+version: 1.1
+desc: RSS/Atom reader; rss check watches for keywords (Wi-Fi)
 run: rss.c
+needs: notify

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""0.6, 0.61, 0.62 and 0.63 on the PC build: shell pipes, redirection and scripts, the settings
+"""0.6 to 0.64 on the PC build: shell pipes, redirection and scripts, the settings
 move to /bin/settings, update rollback (trial starts), and the mqtt
 package against a tiny local broker."""
 import http.server
@@ -365,6 +365,136 @@ def test_063(work):
     hs.shutdown()
 
 
+class SMTP:
+    """a one-message SMTP server: the lines it got"""
+    def __init__(self, port):
+        import socket
+        self.got = []
+        self.s = socket.socket()
+        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.s.bind(("127.0.0.1", port))
+        self.s.listen(1)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        c, _ = self.s.accept()
+        f = c.makefile("rwb")
+
+        def w(x):
+            f.write(x.encode() + b"\r\n")
+            f.flush()
+        w("220 hi")
+        data = False
+        for line in f:
+            line = line.decode().rstrip("\r\n")
+            self.got.append(line)
+            if data:
+                if line == ".":
+                    data = False
+                    w("250 queued")
+                continue
+            u = line.upper()
+            if u.startswith("EHLO"):
+                w("250 AUTH LOGIN")
+            elif u == "AUTH LOGIN":
+                w("334 VXNlcm5hbWU6")
+            elif len(self.got) == 3:
+                w("334 UGFzc3dvcmQ6")
+            elif len(self.got) == 4:
+                w("235 ok")
+            elif u == "DATA":
+                w("354 go")
+                data = True
+            elif u == "QUIT":
+                w("221 bye")
+                break
+            else:
+                w("250 ok")
+        c.close()
+
+
+def test_064(work):
+    """0.64: cron days/events/log, fmt, debug, the c prompt, learn and the new packages"""
+    import zipfile
+    sd = os.path.join(work, "sd-064")
+    os.makedirs(sd)
+    out = run(sd, "cron add at 7:30 mon-fri echo weekday\ncron add every 1h weekends echo weekend\n"
+                  "cron add on fail cat echo caught it\ncron add every 5m cat /nope\ncron add on boot\ncron\n")
+    check("cron: day lists and on fail", "added 2: echo weekend" in out and "added 3: echo caught it" in out
+          and "usage: cron add" in out and "mon-fri" in out and "sat,sun" in out and "on fail cat" in out, out[-900:])
+    out = env_run(sd, "cron run 4\n", {"CALCIDE_EOF_WAIT": "1500"})[1]
+    check("cron: a failing job wakes its on fail job", "[cron] echo caught it" in out.replace("\r", ""), out[-600:])
+    out = run(sd, "cron log\n")
+    check("cron: the log", "FAILED cat /nope" in out and "ok echo caught it" in out, out[-600:])
+    run(sd, "cron remove 4\ncron remove 3\ncron remove 2\ncron remove 1\n")
+
+    open(os.path.join(sd, "messy.c"), "w").write("int f(int a,int b){\nif(a>b)\nreturn a;\n  return b;\n}\n")
+    out = run(sd, "fmt -c messy.c\nfmt messy.c\nfmt -c messy.c\n")
+    check("fmt: checks and formats", "would change" in out and "formatted" in out and "already tidy" in out
+          and open(os.path.join(sd, "messy.c")).read() == "int f(int a, int b) {\n    if (a>b)\n        return a;\n    return b;\n}\n",
+          open(os.path.join(sd, "messy.c")).read())
+
+    open(os.path.join(sd, "p.c"), "w").write(
+        "#include <stdio.h>\nint total;\nint sq(int x)\n{\n    int r = x * x;\n    return r;\n}\n\nint main(void)\n{\n"
+        "    int i, a[4];\n    for (i = 0; i < 4; i++) {\n        a[i] = sq(i);\n        total += a[i];\n    }\n"
+        "    printf(\"total %d\\n\", total);\n    return 0;\n}\n")
+    out = run(sd, "debug p.c\nn\ns\np x\nf\nb 16\nc\np a\np a[3]\np total\nv\nc\n")
+    check("debug: step, breakpoint, variables", "->  12" in out and "x = 0" in out and "breakpoint, line 16" in out
+          and "a = {0, 1, 4, 9}" in out and "a[3] = 9" in out and "total = 14" in out and "total 14" in out, out[-1500:])
+
+    out = run(sd, "c\nint x = 6 * 7;\nx / 2\nint sq(int n) { return n * n; }\nsq(x + 1)\n\"str\"\nfor (int i = 0; i < 3; i++) {\nprintf(\"%d.\", i);\n}\nnope + 1\n.quit\n")
+    check("c: variables, functions, expressions", "\n21\n" in out and "\n1849\n" in out and '"str"' in out
+          and "0.1.2." in out and "undeclared identifier 'nope'" in out, out[-900:])
+
+    os.makedirs(os.path.join(sd, "files", "learn"), exist_ok=True)
+    run(sd, "learn 2\n")
+    open(os.path.join(sd, "files", "learn", "lesson2.c"), "w").write(
+        '#include <stdio.h>\nint main(void)\n{\n    int a = 7, b = 5;\n    printf("%d %d\\n", a + b, a * b);\n    return 0;\n}\n')
+    out = run(sd, "learn check\nlearn\n")
+    check("learn: a lesson checked", "Right! Lesson 2 done" in out and "1 of 12 done" in out, out[-800:])
+
+    www = os.path.join(work, "www-064")
+    shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))
+    os.makedirs(os.path.join(www, "site"))
+    open(os.path.join(www, "site", "index.html"), "w").write(
+        "<html><head><title>Test Page</title><script>no()</script></head><body><h1>Hi &amp; welcome</h1>"
+        "<p>A <a href='two.html'>link</a> here.</p><ul><li>one<li>two</ul></body></html>")
+    port = free_port()
+    serve(www, port)
+    sport = free_port()
+    smtp = SMTP(sport)
+    sd = os.path.join(work, "sd-064pkg")
+    os.makedirs(os.path.join(sd, "files"))
+    open(os.path.join(sd, "files", "a.txt"), "w").write("hello zip " * 300)
+    with zipfile.ZipFile(os.path.join(sd, "pc.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("dir/b.txt", "from the pc " * 200)
+    open(os.path.join(sd, "t.bas"), "w").write('10 FOR I = 1 TO 3: S = S + I * I: NEXT\n20 N$ = "pi" + "co"\n'
+                                               '30 IF S > 10 THEN PRINT N$; S ELSE PRINT "small"\n')
+    out = run(sd, f"net set pkg_repo http://127.0.0.1:{port}/pkg\npkg install units db unzip basic browse mail\n"
+                  "units 5 km in mi\nunits 2^10\nunits 72 f to c\n"
+                  "db set prefs color blue\ndb get prefs color\ndb new t name,score\ndb add t ann,120\ndb add t bob,95\n"
+                  "db query t name where score gt 100\n"
+                  "zip /out.zip /files/a.txt\nunzip /pc.zip -d /x\nbasic t.bas\n"
+                  f"browse -d -l http://127.0.0.1:{port}/site/index.html\n"
+                  f"setting mail server 127.0.0.1\nsetting mail port {sport}\nsetting mail security none\n"
+                  "setting mail user me\nsetting mail pass pw\nsetting mail from a@b.c\nsetting mail to me@x.y\n"
+                  "mail -s Report -f /files/a.txt see attached\n", timeout=180)
+    check("units: conversions and sums", "3.10686" in out and "1024" in out and "22.2" in out, out[-2500:])
+    check("db: key/value and a query", "\nblue\n" in out and "ann" in out and "(1 row)" in out, out[-2500:])
+    z = zipfile.ZipFile(os.path.join(sd, "out.zip"))
+    check("zip: readable on a PC", z.read("files/a.txt") == b"hello zip " * 300 and z.infolist()[0].compress_type == 8)
+    check("unzip: a PC zip", open(os.path.join(sd, "x", "dir", "b.txt")).read() == "from the pc " * 200, out[-2500:])
+    check("basic: runs a program", "pico 14" in out, out[-2500:])
+    check("browse: text and links", "Test Page" in out and "Hi & welcome" in out and "link[1]" in out
+          and "* one" in out and "no()" not in out and f"[1] http://127.0.0.1:{port}/site/two.html" in out, out[-2500:])
+    for _ in range(20):
+        if "QUIT" in smtp.got:
+            break
+        time.sleep(0.1)
+    check("mail: SMTP with an attachment", "sent to me@x.y" in out and "Subject: Report" in smtp.got
+          and 'Content-Disposition: attachment; filename="a.txt"' in smtp.got, (smtp.got[:12], out[-600:]))
+
+
 def main():
     work = tempfile.mkdtemp(prefix="calcide-v06-")
     try:
@@ -375,6 +505,7 @@ def main():
         test_061(work)
         test_062(work)
         test_063(work)
+        test_064(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("%d failed" % len(fails) if fails else "all passed")

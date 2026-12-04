@@ -1,0 +1,3 @@
+# label | key | type | default | help
+Place | place | text | | a town, airport code or postcode (empty: guess)
+Units | units | choice metric,us | metric | C and km/h, or F and mph

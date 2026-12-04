@@ -1,0 +1,4 @@
+version: 1.0
+desc: Password vault: named passwords, encrypted; vault get NAME
+run: vault.c
+needs: ui

@@ -1,3 +1,0 @@
-version: 1.0
-desc: Look inside any file in hex: hexview FILE
-run: hexview.c

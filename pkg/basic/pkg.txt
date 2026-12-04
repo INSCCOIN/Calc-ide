@@ -1,0 +1,3 @@
+version: 1.0
+desc: A line-numbered BASIC: basic, or basic GAME.bas
+run: basic.c

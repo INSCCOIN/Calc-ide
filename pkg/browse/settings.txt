@@ -1,0 +1,2 @@
+# label | key | type | default | help
+Home page | home | text | http://text.npr.org/ | opened by browse with no URL

@@ -1,3 +1,5 @@
 # label | key | type | default | help
 Download size | max | int 4..48 | 24 | KB read from each feed
 Headlines | count | int 5..40 | 20 | the most headlines shown per feed
+Keywords | keywords | text | | for rss check: words to watch for, e.g. picocalc, rp2350
+Send with notify | notify | bool | 1 | rss check sends matches to your phone

@@ -1,0 +1,3 @@
+version: 2.0
+desc: Look inside any file in hex and edit it: hexedit FILE
+run: hexedit.c

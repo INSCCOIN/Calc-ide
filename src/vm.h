@@ -20,4 +20,11 @@ typedef struct {
 } VmStats;
 extern VmStats vm_last;
 
+/* set to 1 and the next program runs under the debugger (`debug`) */
+extern int vm_debug_request;
+
+/* 1 while the c prompt runs programs: globals carry over between runs */
+extern int vm_repl;
+void vm_repl_forget(void);
+
 #endif

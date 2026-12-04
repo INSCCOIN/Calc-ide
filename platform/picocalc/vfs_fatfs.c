@@ -153,6 +153,7 @@ int vfs_readdir(void *dp, vdirent *e)
         snprintf(e->name, sizeof e->name, "%.127s", fi.fname);
         e->isdir = (fi.fattrib & AM_DIR) != 0;
         e->size = (uint32_t)fi.fsize;
+        e->fdt = ((uint32_t)fi.fdate << 16) | fi.ftime;
         return 1;
     }
 }

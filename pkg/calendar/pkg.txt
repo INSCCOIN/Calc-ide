@@ -1,0 +1,5 @@
+version: 1.0
+desc: Month calendar; events in a text file; calendar remind for cron
+run: calendar.c
+needs: ui notify
+data: events.txt

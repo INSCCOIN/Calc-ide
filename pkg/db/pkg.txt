@@ -1,0 +1,3 @@
+version: 1.0
+desc: A tiny database: key/value stores and CSV tables, db query; db.h for C
+run: db.c

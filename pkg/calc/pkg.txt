@@ -1,3 +1,0 @@
-version: 1.0
-desc: Scientific calculator with variables: calc [EXPR]
-run: calc.c

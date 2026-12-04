@@ -1,0 +1,8 @@
+# label | key | type | default | help
+SMTP server | server | text | smtp.gmail.com | your provider's outgoing mail server
+Port | port | int 1..65535 | 465 | 465 with TLS (587 is not supported)
+Security | security | choice tls,none | tls | none only for a server on your own network
+User | user | text | | usually your email address
+Password | pass | secret | | for Gmail: an app password
+From | from | text | | the sender address
+To | to | text | | where mail goes when there is no -t
