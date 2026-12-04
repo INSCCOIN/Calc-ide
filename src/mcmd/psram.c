@@ -6,7 +6,9 @@
  * most 16 data bytes, never across a 1 KB page) so CE# stays low well under
  * the chip's 8 us limit. The pins are the PicoCalc mainboard's; if a board
  * revision differs, change PSRAM_* below. psram_init checks the chip's ID
- * and refuses to go on if nothing answers.
+ * and refuses to go on if nothing answers. The ID also shows where the
+ * read data really starts: on the PicoCalc it comes one bit later than
+ * the program samples, so reads take one more byte and shift it back.
  *
  * The PC build simulates an 8 MB chip in host memory.
  */
@@ -33,6 +35,7 @@ static PIO pio;
 static int sm = -1;
 static uint offset;
 static uint32_t chip_size, chip_id;
+static int skew;          /* the data comes this many bits late (found from the ID) */
 
 static void xfer(const uint8_t *src, int nsrc, uint8_t *dst, int ndst)
 {
@@ -59,15 +62,44 @@ static void xfer(const uint8_t *src, int nsrc, uint8_t *dst, int ndst)
 
 static void cmd(uint8_t c) { xfer(&c, 1, 0, 0); }
 
+/* a command that reads: one more byte when the data comes late, shifted back */
+static void xread(const uint8_t *q, int nq, uint8_t *d, int n)
+{
+    uint8_t t[20];
+    int i;
+    if (!skew) { xfer(q, nq, d, n); return; }
+    xfer(q, nq, t, n + 1);
+    for (i = 0; i < n; i++) d[i] = (uint8_t)(t[i] << skew | t[i + 1] >> (8 - skew));
+}
+
+/* read the ID and find where 0D 5D starts: on some boards the bits arrive
+ * one clock later than the datasheet's timing (seen: ID 06 AE = 0D 5D >> 1) */
+static int find_id(uint8_t *id)
+{
+    uint8_t q[4] = {0x9F, 0, 0, 0};
+    uint32_t v;
+    int k;
+    xfer(q, 4, id, 4);
+    v = (uint32_t)id[0] << 24 | (uint32_t)id[1] << 16 | (uint32_t)id[2] << 8 | id[3];
+    for (k = 0; k < 8; k++)
+        if (((v << k) >> 16 & 0xFFFF) == 0x0D5D) { skew = k; return 1; }
+    return 0;
+}
+
 int psram_init(char *err, int cap)
 {
     pio_sm_config c;
-    uint8_t id[2], q[4] = {0x9F, 0, 0, 0};
+    uint8_t id[4];
     float div;
     int p;
     if (sm >= 0) {                     /* the clock may have changed since */
+        uint8_t again[4];
         div = (float)clock_get_hz(clk_sys) / 100000000.0f;
         pio_sm_set_clkdiv(pio, (uint)sm, div < 2.0f ? 2.0f : div);
+        if (chip_id && !find_id(again)) {
+            snprintf(err, (size_t)cap, "the PSRAM stopped answering (ID %02X %02X %02X %02X)", again[0], again[1], again[2], again[3]);
+            return 0;
+        }
         return chip_id != 0;
     }
     pio = pio1;
@@ -105,15 +137,29 @@ int psram_init(char *err, int cap)
     cmd(0x66);
     cmd(0x99);
     sleep_us(100);
-    xfer(q, 4, id, 2);
-    chip_id = (uint32_t)id[0] << 8 | id[1];
-    if (id[0] != 0x0D || id[1] != 0x5D) {
-        snprintf(err, (size_t)cap, "no PSRAM answered on GP2-5/GP20/GP21 (ID %02X %02X)", id[0], id[1]);
+    skew = 0;
+    if (find_id(id)) chip_id = 0x0D5D;
+    else {
+        snprintf(err, (size_t)cap, "no PSRAM answered on GP2-5/GP20/GP21 (ID %02X %02X %02X %02X)", id[0], id[1], id[2], id[3]);
         chip_id = 0;
         psram_done();
         return 0;
     }
     chip_size = 8u << 20;
+    {   /* a quick write and read back at the very top of the chip (MCMD never uses it) */
+        static const uint8_t pat[16] = {0x55, 0xAA, 0x0F, 0xF0, 0x12, 0x34, 0x56, 0x78,
+                                        0x9A, 0xBC, 0xDE, 0xF1, 0x80, 0x01, 0xFF, 0x00};
+        uint8_t back[16];
+        psram_write(chip_size - 16, pat, 16);
+        psram_read(chip_size - 16, back, 16);
+        if (memcmp(pat, back, 16)) {
+            snprintf(err, (size_t)cap, "the PSRAM answered (ID 0D 5D, %d bit late) but read back %02X %02X %02X %02X, not 55 AA 0F F0",
+                     skew, back[0], back[1], back[2], back[3]);
+            chip_id = 0;
+            psram_done();
+            return 0;
+        }
+    }
     return 1;
 }
 
@@ -128,7 +174,14 @@ void psram_done(void)
 
 uint32_t psram_size(void) { return chip_size; }
 uint32_t psram_id(void) { return chip_id; }
-const char *psram_kind(void) { return chip_id ? "APS6404L, PIO SPI" : "none"; }
+const char *psram_kind(void)
+{
+    static char k[48];
+    if (!chip_id) return "none";
+    if (skew) snprintf(k, sizeof k, "APS6404L, PIO SPI, reads %d bit%s late", skew, skew > 1 ? "s" : "");
+    else snprintf(k, sizeof k, "APS6404L, PIO SPI");
+    return k;
+}
 
 void psram_read(uint32_t addr, void *buf, int n)
 {
@@ -137,7 +190,7 @@ void psram_read(uint32_t addr, void *buf, int n)
         int k = n > 16 ? 16 : n, room = 1024 - (int)(addr & 1023);
         if (k > room) k = room;
         q[0] = 0x0B; q[1] = (uint8_t)(addr >> 16); q[2] = (uint8_t)(addr >> 8); q[3] = (uint8_t)addr; q[4] = 0;
-        xfer(q, 5, d, k);
+        xread(q, 5, d, k);
         addr += (uint32_t)k; d += k; n -= k;
     }
 }
