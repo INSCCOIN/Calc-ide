@@ -1,0 +1,12 @@
+MCMD bundles two FreeDOS programs, both under the GNU General Public
+License version 2 (see COPYING in this folder):
+
+  KERNEL.SYS   the FreeDOS kernel 2043 (8086 build, KERNL86.SYS)
+               source: https://gitlab.com/FreeDOS/base/kernel
+               (SOURCE/KERNEL), also https://github.com/FDOS/kernel
+  COMMAND.COM  FreeCOM 0.86a, the FreeDOS command shell
+               source: https://gitlab.com/FreeDOS/base/freecom
+               (SOURCE/), also https://github.com/FDOS/freecom
+
+The binaries are unchanged copies of the ones in those repositories'
+BIN folders. MCMD.COM and MCMD.ASM are part of CalcIDE.

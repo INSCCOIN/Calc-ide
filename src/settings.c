@@ -17,12 +17,13 @@
 #include "shell.h"
 #include "hal.h"
 #include "vfs.h"
+#include "mcmd/mcmd.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
-enum { T_BOOL, T_INT, T_COLOR, T_CHOICE, T_TEXT, T_THEME, T_ACTION, T_PIN };
+enum { T_BOOL, T_INT, T_COLOR, T_CHOICE, T_TEXT, T_THEME, T_ACTION, T_PIN, T_INFO, T_FOLDER };
 enum { S_CONF, S_NET, S_PKG };
 
 typedef struct {
@@ -222,8 +223,26 @@ static char *sdup(const char *s)
     return d ? d : (char *)"";
 }
 
+/* live values and buttons that a package's native part provides
+ * (only MCMD has one so far) */
+static int pkg_info(const char *pkg, const char *key, char *out, int cap)
+{
+    if (!strcmp(pkg, "mcmd")) return mcmd_info(key, out, cap);
+    snprintf(out, (size_t)cap, "-");
+    return 0;
+}
+
+static int pkg_action(const char *pkg, const char *key, char *msg, int cap)
+{
+    if (!strcmp(pkg, "mcmd")) return mcmd_action(key, msg, cap);
+    snprintf(msg, (size_t)cap, "nothing to do");
+    return 0;
+}
+
 /* settings.txt: one setting a line,  label | key | type | default | help
- * type is text, secret, bool, int LO..HI, or choice a,b,c */
+ * type is text, secret, bool, int LO..HI, choice a,b,c, step 1,2,4 (a
+ * choice of numbers), folder (picked from the SD card), info (a live
+ * value from the package, read only) or action (a button: Enter) */
 static Page *pkg_page(const char *name)
 {
     char path[VFS_PATH], *t, *line, *next;
@@ -263,8 +282,11 @@ static Page *pkg_page(const char *name)
             sscanf(f[2] + 3, " %d..%d", &lo, &hi);
             it->type = T_INT; it->lo = lo; it->hi = hi;
             it->step = hi - lo > 1000 ? (hi - lo) / 100 : 1;
-        } else if (!strncmp(f[2], "choice", 6)) {
-            char *c, *q, *src = f[2] + 6;
+        } else if (!strcmp(f[2], "folder")) it->type = T_FOLDER;
+        else if (!strcmp(f[2], "info")) it->type = T_INFO;
+        else if (!strcmp(f[2], "action")) it->type = T_ACTION;
+        else if (!strncmp(f[2], "choice", 6) || !strncmp(f[2], "step", 4)) {
+            char *c, *q, *src = f[2] + (f[2][0] == 'c' ? 6 : 4);
             while (*src == ' ') src++;
             c = sdup(src);
             for (q = c; *q; q++) if (*q == ',') *q = '|';
@@ -342,11 +364,14 @@ static void load_themes(void)
 
 static int nitems(const Item *it) { int n = 0; while (it[n].label) n++; return n; }
 
+static const char *cur_pkg = "";     /* the package whose page is open */
+
 static void get(const Item *it, char *out, int cap)
 {
     out[0] = 0;
     if (it->type == T_THEME) { snprintf(out, (size_t)cap, "%s", theme_names[theme_idx]); return; }
-    if (it->type == T_ACTION) { snprintf(out, (size_t)cap, "Enter"); return; }
+    if (it->type == T_ACTION) { snprintf(out, (size_t)cap, "[ Enter ]"); return; }
+    if (it->type == T_INFO) { pkg_info(cur_pkg, it->key, out, cap); return; }
     if (it->src == S_PKG) { if (!pkgcfg_get(it->file, it->key, out, cap)) snprintf(out, (size_t)cap, "%s", it->def ? it->def : ""); }
     else if (it->src == S_NET) netcfg_get(it->key, out, cap);
     else conf_get(it->key, out, cap);
@@ -502,6 +527,62 @@ static void edit_text(const Item *it, char *msg)
     con_default_color();
 }
 
+/* choose a folder on the SD card: Up/Down, Enter opens, Left goes up,
+ * Space picks the folder shown at the top; 1 if one was picked */
+static int pick_folder(char *path, int cap)
+{
+    char cur[VFS_PATH], names[64][48];
+    int n, sel = 0, top = 0, k, i, rows = con_rows() - 6;
+    snprintf(cur, sizeof cur, "%s", path[0] == '/' ? path : "/");
+    { int isdir = 0; if (!vfs_stat(cur, &isdir, 0) || !isdir) snprintf(cur, sizeof cur, "/"); }
+    for (;;) {
+        void *d = vfs_opendir(cur);
+        vdirent e;
+        n = 0;
+        while (d && n < 64 && vfs_readdir(d, &e) == 1)
+            if (e.isdir && e.name[0] != '.' && strlen(e.name) < 48) snprintf(names[n++], 48, "%s", e.name);
+        if (d) vfs_closedir(d);
+        if (sel >= n) sel = n ? n - 1 : 0;
+        for (;;) {
+            if (sel < top) top = sel;
+            if (sel >= top + rows) top = sel - rows + 1;
+            con_clear();
+            bar(0, "Choose a folder", 0, 11);
+            con_gotoxy(1, 1);
+            con_set_color(14, 0);
+            con_printf("%.*s", con_cols() - 2, cur);
+            for (i = 0; i < rows && top + i < n; i++) {
+                con_gotoxy(0, 2 + i);
+                con_set_color(top + i == sel ? 15 : 7, top + i == sel ? 1 : 0);
+                con_printf(" %c%-*.*s", top + i == sel ? '>' : ' ', con_cols() - 4, con_cols() - 4, names[top + i]);
+            }
+            if (!n) { con_gotoxy(2, 3); con_set_color(8, 0); con_puts("(no folders here)"); }
+            bar(con_rows() - 1, con_cols() >= 64 ? "Enter open  Left up  Space choose this one  Esc cancel"
+                                               : "Enter open <- up Spc pick", 0, 7);
+            con_default_color();
+            con_flush();
+            k = con_getkey();
+            if (k == KEY_ESC) return 0;
+            if (k == ' ' || k == 's') { snprintf(path, (size_t)cap, "%s", cur); return 1; }
+            if (k == KEY_UP && sel > 0) sel--;
+            else if (k == KEY_DOWN && sel + 1 < n) sel++;
+            else if ((k == '\n' || k == '\r' || k == KEY_RIGHT) && n) {
+                size_t l = strlen(cur);
+                if (l + strlen(names[sel]) + 2 < sizeof cur) {
+                    snprintf(cur + l, sizeof cur - l, "%s%s", l > 1 ? "/" : "", names[sel]);
+                    sel = top = 0;
+                    break;
+                }
+            } else if ((k == KEY_LEFT || k == '\b') && strcmp(cur, "/")) {
+                char *sl = strrchr(cur, '/');
+                if (sl == cur) cur[1] = 0; else *sl = 0;
+                sel = top = 0;
+                break;
+            }
+        }
+    }
+}
+
 static int confirm(const char *q)
 {
     int k;
@@ -516,6 +597,7 @@ static int page(const Page *pg)
 {
     int sel = 0, top = 0, k, n = nitems(pg->items), rows = con_rows() - 5;
     char msg[80];
+    cur_pkg = pg->items[0].src == S_PKG ? pg->name : "";
     msg[0] = 0;
     con_clear();
     for (;;) {
@@ -533,7 +615,21 @@ static int page(const Page *pg)
         else if (k == KEY_RIGHT || k == ' ') step(it, 1, msg);
         else if (k == '\n' || k == '\r') {
             if (it->type == T_TEXT || it->type == T_PIN) edit_text(it, msg);
-            else if (it->type == T_ACTION) {
+            else if (it->type == T_INFO) snprintf(msg, sizeof msg, "a live value: it cannot be changed here");
+            else if (it->type == T_FOLDER) {
+                char v[VFS_PATH];
+                get(it, v, sizeof v);
+                if (pick_folder(v, sizeof v)) snprintf(msg, sizeof msg, put(it, v) > 0 ? "saved" : "cannot set that");
+                con_clear();
+            } else if (it->type == T_ACTION && it->src == S_PKG) {
+                char q[80];
+                snprintf(q, sizeof q, "%.60s? (y/n)", it->label);
+                if (confirm(q)) {
+                    bar(con_rows() - 1, "working...", 15, 4);
+                    con_flush();
+                    pkg_action(pg->name, it->key, msg, sizeof msg);
+                }
+            } else if (it->type == T_ACTION) {
                 if (confirm("Reset all CalcIDE settings? (y/n)")) {
                     conf_defaults();
                     con_set_width(g_conf.width);

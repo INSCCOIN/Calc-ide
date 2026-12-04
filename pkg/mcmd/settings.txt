@@ -1,0 +1,11 @@
+# MCMD's settings page (settings mcmd); saved in /bin/settings/mcmd.cfg
+PSRAM | psram | info | | the PSRAM chip found, and how much of it DOS gets
+DOS memory | dosfree | info | | free conventional memory, as DOS last reported it (MCMD in DOS)
+Guest RAM KB | psram_kb | step 128,256,384,512 | 256 | PSRAM claimed as DOS memory (512 KB at most)
+Cache KB | cache_kb | step 0,16,32,64,128 | 64 | SRAM that caches PSRAM; 0 = off (slow, frees SRAM)
+C: folder | folder | folder | /dos | the SD folder DOS sees as drive C:
+80 columns | wide | choice narrow,pan | narrow | narrow 4px font for all 80, or a 40-column window that pans
+Speed MHz | speed | choice full,4.77,8,12 | full | hold the CPU to an old PC's speed (full = as fast as it goes)
+Test PSRAM | test | action | | write and read back the PSRAM DOS would claim
+Reset settings | reset | action | | MCMD's settings back to the defaults
+Rebuild DOS files | rebuild | action | | copy KERNEL.SYS, COMMAND.COM and MCMD.COM to the C: folder again

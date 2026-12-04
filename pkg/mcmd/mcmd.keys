@@ -1,0 +1,17 @@
+# MCMD key map: /bin/settings/mcmd.keys (edit it; MCMD reads it at start)
+#
+#   KEY  SCAN ASCII      a PicoCalc key to a PC scan code and character (hex)
+#   KEY  exit            leave DOS (Ctrl+Esc always does)
+#   KEY  panleft | panright   move the 40-column window over 80 columns
+#
+# KEY is one character, a name (F1-F10 ESC UP DOWN LEFT RIGHT HOME END
+# PGUP PGDN INS DEL BREAK TAB ENTER BKSP SPACE SUP SDOWN SLEFT SRIGHT), or
+# a PicoCalc key code like 0x8A. Keys not listed keep the built-in US
+# layout: letters, digits, F1-F10, arrows, Home/End, PgUp/PgDn, Ins/Del,
+# Ctrl+letter, Alt+letter, Break = Ctrl+Break.
+#
+# examples (remove the # to use them):
+# F10   exit
+# `     01 1B            the backtick key as Esc
+# SLEFT panleft
+# SRIGHT panright

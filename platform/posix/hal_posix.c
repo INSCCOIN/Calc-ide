@@ -239,6 +239,11 @@ void hal_usb_write(const void *buf, int n)
 
 int hal_kbd_key(void) { return batch ? -1 : hal_key(); }
 
+/* MCMD's scripted runs: the input has run out, and "stop waiting now" */
+static int input_done, end_wait;
+int hal_input_done(void) { return input_done; }
+void hal_end_wait(void) { end_wait = 1; }
+
 int hal_key(void)
 {
     int c, d, e;
@@ -249,7 +254,8 @@ int hal_key(void)
          * MS milliseconds (tools/make_screenshots.py) */
         static uint32_t eof_at;
         const char *w = getenv("CALCIDE_EOF_WAIT");
-        if (w) {
+        input_done = 1;
+        if (w && !end_wait) {
             if (!eof_at) eof_at = hal_millis() + (uint32_t)atoi(w) + 1;
             if ((int32_t)(hal_millis() - eof_at) < 0) { usleep(2000); return -1; }
         }
@@ -450,7 +456,8 @@ float hal_temp_c(void) { return 27.0f; }
 size_t hal_ram_total(void) { return 520 * 1024; }
 size_t hal_ram_free(void) { return 400 * 1024; }
 size_t hal_ram_largest(void) { const char *e = getenv("CALCIDE_RAM_KB"); return (e ? (size_t)atoi(e) : 380) * 1024; }
-const char *hal_chip(void) { return "host"; }
+/* CALCIDE_CHIP=RP2040 lets tests act as another chip */
+const char *hal_chip(void) { const char *c = getenv("CALCIDE_CHIP"); return c && *c ? c : "host"; }
 
 void hal_reboot(void) { restore(); exit(0); }
 void hal_poweroff(void) { restore(); exit(0); }

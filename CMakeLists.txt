@@ -84,6 +84,7 @@ add_executable(calcide
     src/sntp.c
     src/pkg.c
     src/update.c
+    src/mcmd/mcmd.c
     cc/cc.c
     platform/picocalc/hal_picocalc.c
     platform/picocalc/lcd.c
@@ -145,6 +146,17 @@ if (CALCIDE_SDBOOT)
     target_compile_definitions(calcide PRIVATE CALCIDE_SDBOOT=1)
 endif()
 
+# MCMD, the DOS environment (package mcmd): RP2350 only. It drives the
+# PicoCalc's PSRAM with a PIO program; on the RP2040 `mcmd` only says why
+# it cannot run.
+if (PICO_PLATFORM MATCHES "rp2350")
+    target_sources(calcide PRIVATE src/mcmd/cpu.c src/mcmd/mem.c src/mcmd/psram.c
+                   src/mcmd/bios.c src/mcmd/video.c src/mcmd/vdisk.c)
+    pico_generate_pio_header(calcide ${CMAKE_CURRENT_SOURCE_DIR}/src/mcmd/psram.pio)
+    target_compile_definitions(calcide PRIVATE MCMD_ENABLED=1)
+    target_link_libraries(calcide hardware_pio)
+endif()
+
 # Wi-Fi: only the Pico 2 W (RP2350). Other boards get stubs that say so.
 if (PICO_BOARD STREQUAL "pico2_w")
     target_sources(calcide PRIVATE platform/picocalc/net_cyw43.c)
@@ -169,6 +181,6 @@ endif()
 pico_enable_stdio_usb(calcide 1)
 pico_enable_stdio_uart(calcide 0)
 pico_set_program_name(calcide "CalcIDE")
-pico_set_program_version(calcide "0.64")
+pico_set_program_version(calcide "0.65")
 pico_set_program_description(calcide "On-device C IDE for the ClockworkPi PicoCalc")
 pico_add_extra_outputs(calcide)

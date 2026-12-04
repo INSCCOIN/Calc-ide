@@ -2,7 +2,7 @@
 # The firmware is built with CMake + pico-sdk (see CMakeLists.txt).
 CC      ?= cc
 CFLAGS  ?= -std=gnu99 -O2 -g -Wall -Wextra -Wno-unused-parameter -fsigned-char
-CFLAGS  += -Isrc -Icc -Ilib/fatfs/include
+CFLAGS  += -Isrc -Icc -Ilib/fatfs/include -DMCMD_ENABLED=1
 LDLIBS  += -lm
 B        = build-host
 
@@ -12,7 +12,8 @@ POSIX = platform/posix/hal_posix.c platform/posix/vfs_posix.c platform/posix/dis
 FFOBJ = $(B)/ff.o $(B)/ffunicode.o
 NET   = src/net_common.c src/netcfg.c src/tls.c src/http.c src/netvm.c src/sntp.c platform/posix/net_posix.c
 APP   = src/shell.c src/script.c src/settings.c src/cron.c src/top.c src/make.c src/share.c src/fm.c src/fmt.c src/repl.c src/learn.c src/editor.c src/tracker.c src/xfer.c src/main.c platform/posix/main_posix.c $(B)/embedded.c \
-        src/netcmds.c src/httpd.c src/pkg.c src/update.c
+        src/netcmds.c src/httpd.c src/pkg.c src/update.c $(MCMD)
+MCMD  = src/mcmd/mcmd.c src/mcmd/cpu.c src/mcmd/mem.c src/mcmd/psram.c src/mcmd/bios.c src/mcmd/video.c src/mcmd/vdisk.c
 
 # HTTPS: mbedTLS from the pico-sdk (or MBEDTLS=/path); without it wget is HTTP only
 MBEDTLS ?= $(firstword $(wildcard $(PICO_SDK_PATH)/lib/mbedtls/library/ssl_tls.c ../sdk/pico-sdk/lib/mbedtls/library/ssl_tls.c ../../sdk/pico-sdk/lib/mbedtls/library/ssl_tls.c))
@@ -53,7 +54,7 @@ $(B)/embedded.c: tools/embed.py $(wildcard examples/*.c) $(wildcard songs/*.song
 $(B)/cctool: tools/cctool.c $(CORE) $(POSIX) $(CCOBJ) src/*.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/cctool.c $(CORE) $(POSIX) $(CCOBJ) $(LDLIBS)
 
-$(B)/calcide: $(APP) $(CORE) $(POSIX) $(CCOBJ) src/*.h | $(B)
+$(B)/calcide: $(APP) $(CORE) $(POSIX) $(CCOBJ) src/*.h src/mcmd/*.h | $(B)
 	$(CC) $(CFLAGS) -o $@ $(APP) $(CORE) $(POSIX) $(CCOBJ) $(LDLIBS)
 
 # mbedTLS, third-party, compiled quietly with CalcIDE's configuration

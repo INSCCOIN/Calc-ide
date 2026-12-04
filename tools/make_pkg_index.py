@@ -7,6 +7,7 @@ Each folder pkg/NAME/ is one package. Its pkg.txt gives:
     run: main.c          (optional: compiled to /bin/NAME.cbc on install)
     needs: other-pkg     (optional: installed first)
     data: events.txt     (optional: files the user edits; kept on upgrade and remove)
+    chip: rp2350         (optional: pkg refuses it on other chips)
 Every other file in the folder (and its subfolders) is part of the package.
 
     tools/make_pkg_index.py           write pkg/index.txt
@@ -64,6 +65,8 @@ def build():
             out.append(f"run: {meta['run']}")
         if meta.get("needs"):
             out.append(f"needs: {meta['needs']}")
+        if meta.get("chip"):
+            out.append(f"chip: {meta['chip']}")
         if meta.get("data"):
             for f in meta["data"].replace(",", " ").split():
                 if f not in files:

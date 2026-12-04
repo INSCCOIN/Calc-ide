@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""0.6 to 0.64 on the PC build: shell pipes, redirection and scripts, the settings
+"""0.6 to 0.65 on the PC build: shell pipes, redirection and scripts, the settings
 move to /bin/settings, update rollback (trial starts), and the mqtt
 package against a tiny local broker."""
 import http.server
@@ -495,6 +495,102 @@ def test_064(work):
           and 'Content-Disposition: attachment; filename="a.txt"' in smtp.got, (smtp.got[:12], out[-600:]))
 
 
+def dos_run(sd, keys, extra=None, timeout=120):
+    """`mcmd` with DOS keys typed ahead; returns (Calc-IDE output, last DOS screen)"""
+    scr = os.path.join(sd, "screen.txt")
+    if os.path.exists(scr):
+        os.remove(scr)
+    env = dict(os.environ, CALCIDE_ROOT=sd, CALCIDE_BATCH="1", CALCIDE_EOF_WAIT="60000", MCMD_SCREEN=scr, **(extra or {}))
+    p = subprocess.run([IDE], input=keys.encode(), env=env, capture_output=True, timeout=timeout)
+    return p.stdout.decode("utf-8", "replace"), open(scr).read() if os.path.exists(scr) else ""
+
+
+def rd(path):
+    return open(path, "rb").read().decode("latin-1") if os.path.exists(path) else ""
+
+
+def test_065(work):
+    """0.65: MCMD, the DOS environment: pkg install, FreeDOS boot, COMMAND, the C: folder, test .COMs"""
+    www = os.path.join(work, "www-065")
+    shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))
+    port = free_port()
+    serve(www, port)
+    sd = os.path.join(work, "sd-065")
+    os.makedirs(sd)
+    out = run(sd, "mcmd\n")
+    check("mcmd: says the package is missing", "pkg install mcmd" in out, out[-400:])
+    out = env_run(sd, f"net set pkg_repo http://127.0.0.1:{port}/pkg\npkg install mcmd\n", {"CALCIDE_CHIP": "RP2040"})[1]
+    check("pkg: mcmd refused on an RP2040", "only runs on an rp2350" in out and not os.path.exists(os.path.join(sd, "pkg", "mcmd")), out[-600:])
+    out = run(sd, f"net set pkg_repo http://127.0.0.1:{port}/pkg\npkg install mcmd\npkg info mcmd\n", timeout=120)
+    check("pkg: mcmd installs with the FreeDOS files", os.path.exists(os.path.join(sd, "pkg", "mcmd", "dos", "KERNL86.SYS"))
+          and open(os.path.join(sd, "pkg", "mcmd", "dos", "COMMAND.COM"), "rb").read() == open(os.path.join(ROOT, "pkg", "mcmd", "dos", "COMMAND.COM"), "rb").read()
+          and "needs an rp2350" in out and os.path.exists(os.path.join(sd, "bin", "command.sh")), out[-800:])
+    out = env_run(sd, "mcmd\n", {"CALCIDE_CHIP": "RP2040"})[1]
+    check("mcmd: refuses on an RP2040", "needs an RP2350" in out, out[-300:])
+    out = env_run(sd, "mcmd status\n", {"MCMD_NO_PSRAM": "1"})[1]
+    check("mcmd status: no PSRAM found", "not found" in out, out[-500:])
+    out = run(sd, "mcmd status\nsetting mcmd psram_kb 384\nmcmd status\n")
+    check("mcmd status: PSRAM and the claim", "8192 KB found" in out and "256 KB of PSRAM claimed" in out
+          and "384 KB of PSRAM claimed" in out and "C:         /dos" in out, out[-1500:])
+    run(sd, "setting mcmd psram_kb 256\n")
+
+    # the C: folder, with files already in it
+    dos = os.path.join(sd, "dos")
+    os.makedirs(os.path.join(dos, "sub"))
+    open(os.path.join(dos, "HELLO.TXT"), "w").write("hello from the sd card\r\n")
+    open(os.path.join(dos, "OLD.TXT"), "w").write("old\r\n")
+    open(os.path.join(dos, "GONE.TXT"), "w").write("gone\r\n")
+    open(os.path.join(dos, "sub", "inner.txt"), "w").write("inside sub\r\n")
+    open(os.path.join(dos, "A Long Name.txt"), "w").write("long\r\n" * 400)
+    open(os.path.join(dos, "AUTOEXEC.BAT"), "w").write("@ECHO OFF\r\nPATH C:\\MCMD;C:\\\r\nECHO AUTOEXEC RAN\r\n")
+    for f in os.listdir(os.path.join(ROOT, "tests", "mcmd")):
+        if f.endswith(".COM"):
+            shutil.copy(os.path.join(ROOT, "tests", "mcmd", f), dos)
+    out, scr = dos_run(sd, "mcmd\ndir > dir.lst\rtype hello.txt\rtype sub\\inner.txt\rmcmd\r")
+    check("mcmd: FreeDOS boots, AUTOEXEC.BAT runs", "AUTOEXEC RAN" in scr or "C:\\>" in scr, scr)
+    d = rd(os.path.join(dos, "DIR.LST"))
+    check("mcmd: DIR shows the folder", "HELLO    TXT" in d and "ALONGN~1 TXT" in d and "<DIR>" in d, d)
+    check("mcmd: TYPE reads SD files", "hello from the sd card" in scr and "inside sub" in scr, scr)
+    check("mcmd: MCMD.COM status in DOS", "Guest RAM  256 KB" in scr and "DOS free" in scr and "KB conventional" in scr, scr)
+    check("mcmd: back to Calc-IDE", "back in Calc-IDE" in out, out[-400:])
+    out = run(sd, "mcmd status\n")
+    check("mcmd status: DOS free memory remembered", "(last seen)" not in out or "DOS free" in out, out[-600:])
+
+    out, scr = dos_run(sd, "mcmd\ncopy hello.txt copy.txt\recho made in dos> new.txt\rmkdir newdir\r"
+                           "copy hello.txt newdir\\h2.txt\rdel gone.txt\rren old.txt renamed.txt\r"
+                           "echo appended>> alongn~1.txt\r"
+                           "echo @echo off> t.bat\recho for %%%%f in (a b c) do echo item %%%%f>> t.bat\r"
+                           "echo if exist copy.txt echo copy is there>> t.bat\rt\rmcmd exit\r")
+    check("mcmd: a batch file with FOR and IF", "item a" in scr and "item c" in scr and "copy is there" in scr, scr)
+    names = set(os.listdir(dos))
+    check("mcmd: new and copied files reach the SD folder", rd(os.path.join(dos, "COPY.TXT")) == "hello from the sd card\r\n"
+          and rd(os.path.join(dos, "NEW.TXT")) == "made in dos\r\n"
+          and rd(os.path.join(dos, "NEWDIR", "H2.TXT")) == "hello from the sd card\r\n", sorted(names))
+    check("mcmd: DEL and REN reach the SD folder", "GONE.TXT" not in names and "OLD.TXT" not in names
+          and rd(os.path.join(dos, "RENAMED.TXT")) == "old\r\n", sorted(names))
+    check("mcmd: a long name keeps its name when DOS changes it", rd(os.path.join(dos, "A Long Name.txt")) == "long\r\n" * 400 + "appended\r\n"
+          and not any(n.endswith(".~mc") for n in names), sorted(names))
+    check("mcmd: the scratch file is gone", not os.path.exists(os.path.join(sd, "pkg", "mcmd", "cdrive.tmp")))
+
+    out, scr = dos_run(sd, "mcmd\ncputest > r.txt\rbiostest >> r.txt\rdosfile >> r.txt\rgfxtest >> r.txt\rb800\rmcmd exit\r")
+    r = rd(os.path.join(dos, "R.TXT"))
+    check("mcmd: 8086/80186 instructions", "CPU OK" in r, r)
+    check("mcmd: BIOS calls (INT 10h, 11h, 12h, 16h, 1Ah)", " col=8" in r and "INT12=256" in r and "VIDEO=32" in r
+          and "YEAR=20" in r and "KBD FLAGS OK" in r, r)
+    check("mcmd: DOS file calls", "DOS FILE OK" in r and os.path.exists(os.path.join(dos, "DOSTEST.DAT")), r)
+    check("mcmd: CGA graphics pixels", "GFX OK" in r, r)
+    check("mcmd: direct B800 writes", "B800 READBACK OK" in scr and "DIRECT-B800" in scr, scr)
+
+    open(os.path.join(sd, "bin", "settings", "mcmd.keys"), "a").write("F10 exit\n")
+    out, scr = dos_run(sd, "mcmd\necho before f10\r\x1b[21~echo never\r")
+    check("mcmd: the key map (F10 exit)", "back in Calc-IDE" in out and "before f10" in scr and "never" not in scr, scr)
+    out = grid_run(sd, "settings mcmd\n")
+    check("settings: MCMD page with live rows and buttons", "PSRAM" in out and "8192 KB, using 256" in out
+          and "Guest RAM KB" in out and "C: folder" in out and "Test PSRAM" in out and "[ Enter ]" in out, out)
+    out = run(sd, "mcmd test\n")
+    check("mcmd test: the PSRAM", "PSRAM test passed" in out, out[-300:])
+
+
 def main():
     work = tempfile.mkdtemp(prefix="calcide-v06-")
     try:
@@ -506,6 +602,7 @@ def main():
         test_062(work)
         test_063(work)
         test_064(work)
+        test_065(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("%d failed" % len(fails) if fails else "all passed")

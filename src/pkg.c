@@ -11,6 +11,7 @@
  *   files: snake.c
  *   run: snake.c
  *   needs: other-package
+ *   chip: rp2350         (optional: only installs on that chip)
  *
  * `pkg install snake` downloads the files to /pkg/snake/. If `run:` names
  * a program, it is compiled to /bin/snake.cbc, so typing `snake` runs it.
@@ -47,6 +48,7 @@ typedef struct {
     int nneeds;
     char data[4][48];          /* files the user changes: kept on upgrade and remove */
     int ndata;
+    char chip[16];             /* "rp2350": that chip only ("" any) */
 } Pkg;
 
 static Pkg *pk;         /* the index */
@@ -101,6 +103,7 @@ static void parse_index(char *txt)
         } else if (!cur) continue;
         else if (!strcmp(k, "version")) snprintf(cur->version, sizeof cur->version, "%s", v);
         else if (!strcmp(k, "desc")) snprintf(cur->desc, sizeof cur->desc, "%s", v);
+        else if (!strcmp(k, "chip")) snprintf(cur->chip, sizeof cur->chip, "%s", v);
         else if (!strcmp(k, "run")) { if (valid_file(v)) snprintf(cur->run, sizeof cur->run, "%s", v); }
         else if (!strcmp(k, "data")) {
             char *w = strtok(v, " ,");
@@ -208,6 +211,11 @@ static int install_one(Pkg *p, int depth)
     char dir[VFS_PATH], path[VFS_PATH], url[300], err[160];
     int i, k;
     if (depth > 4) { con_puts("pkg: packages need each other in a loop\n"); return 1; }
+    if (p->chip[0] && strcasecmp(p->chip, hal_chip()) && strcmp(hal_chip(), "host")) {
+        con_printf("pkg: %s only runs on an %s; this PicoCalc has an %s, so it was not installed\n",
+                   p->name, p->chip, hal_chip());
+        return 1;
+    }
     for (i = 0; i < p->nneeds; i++) {
         k = db_find(p->needs[i]);
         if (k >= 0) continue;
@@ -474,6 +482,7 @@ static void info(const char *name)
     con_puts("  files:");
     for (i = 0; i < p->nfiles; i++) con_printf(" %s", p->files[i]);
     con_puts("\n");
+    if (p->chip[0]) con_printf("  needs an %s\n", p->chip);
     if (p->nneeds) { con_puts("  needs:"); for (i = 0; i < p->nneeds; i++) con_printf(" %s", p->needs[i]); con_puts("\n"); }
     if (p->run[0]) con_printf("  runs as: %s\n", p->name);
     if (k >= 0) con_printf("  installed: %s in " PKG_ROOT "/%s\n", inst_ver[k], p->name);

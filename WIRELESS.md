@@ -238,7 +238,7 @@ This is CalcIDE 0.5 (rp2350w). Checking gh:INSCCOIN/Calc-ide/dist...
 CalcIDE 0.6 is available.
 Download it? (y/n) y
 [##############################] 950 KB 410 KB/s
-Downloaded and checked /bin/update/calcide-0.64-rp2350w.bin.
+Downloaded and checked /bin/update/calcide-0.65-rp2350w.bin.
 Install it now? CalcIDE restarts when it is done. (y/n) y
 writing 950 KB to spare flash...............
 Installing. Do not switch off; it restarts in about 20 s.
@@ -394,7 +394,7 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 
 CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.64-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-0.65-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
 3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".

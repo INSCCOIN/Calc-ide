@@ -1,0 +1,5 @@
+; FDCONFIG.SYS for MCMD on the PicoCalc (yours to change)
+FILES=20
+BUFFERS=10
+LASTDRIVE=E
+SHELL=C:\COMMAND.COM C:\ /E:512 /P

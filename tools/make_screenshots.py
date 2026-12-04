@@ -225,6 +225,21 @@ def web_ide(sd):
         p.kill()
 
 
+def mcmd_shot(sd):
+    """MCMD draws pixels, not console text: its framebuffer (CALCIDE_FB) is the picture"""
+    from PIL import Image
+    shutil.copytree(os.path.join(ROOT, "pkg", "mcmd"), os.path.join(sd, "pkg", "mcmd"))
+    os.makedirs(os.path.join(sd, "dos"), exist_ok=True)
+    fb = os.path.join(sd, "fb.raw")
+    calcide(sd, "mcmd\nver\rmcmd\rdir /w\r", {"CALCIDE_EOF_WAIT": "60000", "CALCIDE_FB": fb}, timeout=120)
+    d = open(fb, "rb").read()
+    im = Image.new("RGB", (320, 320))
+    im.putdata([((v >> 11) * 255 // 31, ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31)
+                for v in (d[i] | d[i + 1] << 8 for i in range(0, len(d), 2))])
+    im.save(os.path.join(DOCS, "mcmd.png"))
+    print("docs/mcmd.png")
+
+
 def main():
     want = set(sys.argv[1:])
     os.makedirs(DOCS, exist_ok=True)
@@ -260,6 +275,10 @@ def main():
             sd = os.path.join(work, name)
             shutil.copytree(master, sd)
             shot(sd, name, keys, env)
+        if not want or "mcmd" in want:
+            sd = os.path.join(work, "mcmd")
+            shutil.copytree(master, sd)
+            mcmd_shot(sd)
         if not want or "web" in want:
             sd = os.path.join(work, "web")
             shutil.copytree(master, sd)
