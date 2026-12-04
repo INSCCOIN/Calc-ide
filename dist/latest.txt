@@ -1,9 +1,9 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
 version 0.65
 notes MCMD: a DOS environment (FreeDOS + FreeCOM) as package mcmd, RP2350 only, guest RAM in the PSRAM; settings: live info rows, step pickers, folder picker, buttons; pkg chip field
-file rp2350w calcide-0.65-rp2350w.bin 1119496 c9bb8db5c0979aa8c181da7560acb0b1469e4fcff06558f78e20826c451a85e7
-file rp2350 calcide-0.65-rp2350.bin 713192 c7b7d8719f7af9a9fea65b88cf5a0cbaa65e32ee71db131c98396b633f5209a5
+file rp2350w calcide-0.65-rp2350w.bin 1120136 5a59c765959f815cced4fde4862f44c8797bdb250a8b24c3c9721ee7596e4b7c
+file rp2350 calcide-0.65-rp2350.bin 713824 6e40477edb99a2723c4e1bbc5b8fb4d5f8233ecb43a31b0f94b02bbcc5a91797
 file rp2040 calcide-0.65-rp2040.bin 686996 494950d30aac601e88d432fee0233e643275cd9ed8d7f259f3a8aa52fb2278be
-file rp2350w-sdboot calcide-0.65-rp2350w-sdboot.bin 1118248 f2e2825fe99b445a2ff505d55ef0a42fbb23605e7b9979af0d90afc0440dd843
-file rp2350-sdboot calcide-0.65-rp2350-sdboot.bin 711928 a97c9f0fa7eec00115631f57f5d211fb7c4342b9664c33f84818e6802df1cc18
+file rp2350w-sdboot calcide-0.65-rp2350w-sdboot.bin 1118880 2b6377eb23ef077239479a239cf91cef0cceca9bdac01826edbdff2c2225edd3
+file rp2350-sdboot calcide-0.65-rp2350-sdboot.bin 712568 66bfdc52651a3b1e6c1c8c389098f65da8593009c7c8cb0adb395b2509784fc6
 file rp2040-sdboot calcide-0.65-rp2040-sdboot.bin 685724 7767aab755b7df0cffb29f75e5b03ee511548bfbf2868582c60949ecc8650e0b
