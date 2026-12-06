@@ -43,6 +43,58 @@
 
 ---
 
+## Package System Redesign (Linux-style)
+
+The package system is rewritten to follow a clear, predictable layout similar to traditional Linux package managers.
+
+### Directory Layout
+
+| Path | Purpose |
+|------|---------|
+| `/bin/pkg/` | **Installed packages**. All package binaries, scripts, and supporting files live here after installation. Commands become available by being present in this tree (or via symlinks/aliases into `/bin`). |
+| `/home/downloads/pkg/` | **Download staging area**. Packages are downloaded here first. |
+| `/pkg/` (optional legacy) | May be kept temporarily for migration; new installs go to `/bin/pkg`. |
+
+### Install Flow
+
+1. `pkg install NAME` (or automatic on download)
+2. Package is downloaded into `/home/downloads/pkg/NAME/`
+3. Package is **automatically installed**:
+   - Files are placed under `/bin/pkg/NAME/`
+   - Executables/scripts are made available as shell commands
+   - Dependencies are resolved and installed if needed
+4. After successful install, `/home/downloads/pkg/` is **cleared** (the staging folder is emptied)
+
+### Update Flow
+
+1. `pkg update` (or `pkg update NAME`)
+2. The existing installed package is **removed** from `/bin/pkg/NAME/`
+3. The new version is downloaded to `/home/downloads/pkg/NAME/`
+4. The new version is installed into `/bin/pkg/NAME/`
+5. Staging area `/home/downloads/pkg/` is cleared
+
+### Remove Flow
+
+- `pkg remove NAME` deletes `/bin/pkg/NAME/` and unregisters its commands.
+
+### Design Goals
+
+- Installed packages are always under `/bin/pkg` — easy to inspect, backup, or wipe.
+- Download area is ephemeral — no leftover partial downloads after a successful install.
+- Updates are clean (remove old → install new) rather than in-place mutation.
+- Shell discovers commands from installed packages automatically (presence in `/bin` or `/bin/pkg` + PATH).
+- Low overhead: the core only needs to know how to stage, install, and clean.
+
+### Package Contents (unchanged spirit, cleaner placement)
+
+- `pkg.txt` metadata
+- Compiled program → becomes a command
+- Scripts (`.sh`) → become commands
+- Headers → `/include` or package-local include
+- Data files, themes, settings pages as before
+
+---
+
 ## Version Roadmap
 
 ### 0.7 — Core Rewrite & Separation
@@ -51,7 +103,7 @@
 **Deliverables**:
 - Complete rewrite of core subsystems (compiler front-end/back-end integration, VM, editor, shell, package manager, pagefile, code cache, Wi-Fi stack) focused on performance.
 - New, tighter memory layout and allocation strategy.
-- Package system capable of cleanly installing/removing the former built-in features.
+- Package system rewritten with Linux-style paths (`/bin/pkg` for installed packages, `/home/downloads/pkg` for staging), automatic install on download, and clean update/remove behavior.
 - Migration notes and a “reinstall classic features” package set.
 - Measurable reductions in base firmware size and baseline RAM use.
 - Self-hosting still works.
@@ -103,7 +155,7 @@
 | **Compiler** | Faster compilation, better constant folding, reduced peak memory during self-host |
 | **Editor** | Lower latency, more efficient rendering, solid multi-file support without bloat |
 | **Shell** | Minimal but fast; excellent file and package operations |
-| **Package system** | Reliable, low-overhead install/remove, good dependency support |
+| **Package system** | Linux-style layout (`/bin/pkg` installed, `/home/downloads/pkg` staging), auto-install on download, clean update (remove + reinstall), low-overhead command registration |
 | **Pagefile / Code cache** | Higher efficiency, faster loading of cached programs |
 | **Wi-Fi** | Lean implementation sufficient for updates, package fetches, and basic networking |
 | **Memory management** | Faster allocator, better fragmentation resistance, more predictable headroom |
