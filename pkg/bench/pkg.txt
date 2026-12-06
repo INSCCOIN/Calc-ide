@@ -1,0 +1,4 @@
+version: 1.0
+desc: System performance benchmark - raw numbers for compile, VM, malloc, loops
+run: bench.c
+data: bench_results.txt
