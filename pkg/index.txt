@@ -7,9 +7,10 @@ desc: A line-numbered BASIC: basic, or basic GAME.bas
 files: basic.c guess.bas
 run: basic.c
 
-name: bench
+name: benchpkg
 version: 1.0
 desc: System performance benchmark - raw numbers for compile, VM, malloc, loops
+files: bench.c
 run: bench.c
 data: bench_results.txt
 
