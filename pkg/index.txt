@@ -7,6 +7,12 @@ desc: A line-numbered BASIC: basic, or basic GAME.bas
 files: basic.c guess.bas
 run: basic.c
 
+name: bench
+version: 1.0
+desc: System performance benchmark - raw numbers for compile, VM, malloc, loops
+run: bench.c
+data: bench_results.txt
+
 name: bigclock
 version: 1.0
 desc: A big digital clock (uses the network clock)
