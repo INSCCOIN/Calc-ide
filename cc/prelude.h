@@ -228,6 +228,7 @@ char cc_prelude[] =
 "void textcolor(int fg) __sys(146);\n"
 "void textbackground(int bg) __sys(147);\n"
 "int clock(void) __sys(148);\n"
+"#define CLOCKS_PER_SEC 1000\n"
 "void refresh(void) __sys(149);\n"
 "int battery_charging(void) __sys(150);\n"
 "void sleep(int seconds) __sys(151);\n"

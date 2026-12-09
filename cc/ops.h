@@ -162,7 +162,9 @@
 #define OP_JLE     142
 #define OP_JGT     143
 #define OP_JGE     144
-#define OP_LAST    145
+#define OP_LLD     145  /* i16 : push 8 bytes at fp + off (LEA + LDD) */
+#define OP_LDWO    146  /* i32 : top = word at top + off (ADDI + LDW) */
+#define OP_LAST    147
 
 /* OP_INC mode byte: low 3 bits = width kind, bit 3 = postfix */
 #define INC_B      0
@@ -174,5 +176,6 @@
 #define INC_L      6   /* 64-bit integer */
 #define INC_D      7   /* double */
 #define INC_POST   8
+#define INC_DROP   16  /* the result is not used: push nothing */
 
 #endif

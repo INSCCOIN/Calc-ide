@@ -1425,8 +1425,8 @@ static int run_program(const char *path, int argc, char **argv)
     if (g_conf.show_stats) {
         con_set_fg(8);
         if (con_x() != 0) con_putc('\n');
-        con_printf("[%u instr, %u ms, memory %u KB, heap %u KB, stack %u B, reserve %u KB%s, exit %d]\n",
-                   (unsigned)vm_last.instructions, (unsigned)vm_last.ms, (unsigned)(vm_last.mem_size / 1024),
+        con_printf("[%u ms, memory %u KB, heap %u KB, stack %u B, reserve %u KB%s, exit %d]\n",
+                   (unsigned)vm_last.ms, (unsigned)(vm_last.mem_size / 1024),
                    (unsigned)((vm_last.heap_peak + 1023) / 1024), (unsigned)vm_last.stack_peak,
                    (unsigned)vm_last.reserve_kb, vm_last.from_flash ? ", code in flash" : "", rc);
         con_default_color();

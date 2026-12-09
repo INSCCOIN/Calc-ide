@@ -684,6 +684,59 @@ int sc(int k)
     return s->buf[s->pos + k] & 255;
 }
 
+/* make at least n characters ahead available if the file has them */
+void need(int n)
+{
+    Src *s = src;
+    if (s->pos + n >= s->len && s->kind == SRC_FILE && !s->eof) refill(s);
+}
+
+/* skip to the end of the line (not past the newline), straight from the buffer */
+void lex_skip_line(void)
+{
+    Src *s = src;
+    char *b;
+    int p, e;
+    while (1) {
+        b = s->buf;
+        p = s->pos;
+        e = s->len;
+        while (p < e && b[p] != '\n') p++;
+        s->col += p - s->pos;
+        s->pos = p;
+        if (p < e || s->kind != SRC_FILE || s->eof) return;
+        refill(s);
+        if (s->pos >= s->len) return;
+    }
+}
+
+/* skip a block comment body after the opening slash-star */
+void skip_comment(void)
+{
+    Src *s = src;
+    char *b;
+    int p, e, c;
+    while (1) {
+        b = s->buf;
+        p = s->pos;
+        e = s->len - 1;
+        while (p < e) {
+            c = b[p];
+            if (c == '*' && b[p + 1] == '/') { s->pos = p + 2; s->col += 2; return; }
+            if (c == '\n') { s->line++; s->col = 0; s->bol = 1; }
+            else s->col++;
+            p++;
+        }
+        s->pos = p;
+        if (s->kind != SRC_FILE || s->eof) {
+            if (s->pos < s->len) { if (b[p] == '\n') { s->line++; s->col = 0; } s->pos++; }
+            fatal("unterminated comment");
+        }
+        refill(s);
+        if (s->len - s->pos < 2 && s->eof) { s->pos = s->len; fatal("unterminated comment"); }
+    }
+}
+
 void adv(void)
 {
     if (src->buf[src->pos] == '\n') {
@@ -885,7 +938,15 @@ int lex_chars(void)
             if (stop_nl) { tok.kind = TK_NL; return 1; }
             continue;
         }
-        if (c == ' ' || c == '\t' || c == '\r' || c == 12 || c == 11) { adv(); white = 1; continue; }
+        if (c == ' ' || c == '\t' || c == '\r' || c == 12 || c == 11) {
+            Src *s = src;
+            int p = s->pos + 1;
+            while (p < s->len && (s->buf[p] == ' ' || s->buf[p] == '\t')) p++;
+            s->col += p - s->pos;
+            s->pos = p;
+            white = 1;
+            continue;
+        }
         if (c == '\\' && (sc(1) == '\n' || sc(1) == '\r')) {
             adv();
             if (sc(0) == '\r') adv();
@@ -894,16 +955,14 @@ int lex_chars(void)
             white = 1;
             continue;
         }
-        if (two('/', '/') || two('#', '#')) {
-            while (sc(0) >= 0 && sc(0) != '\n') adv();
+        if ((c == '/' || c == '#') && sc(1) == c) {
+            lex_skip_line();
             white = 1;
             continue;
         }
-        if (two('/', '*')) {
+        if (c == '/' && sc(1) == '*') {
             adv(); adv();
-            while (sc(0) >= 0 && !two('*', '/')) adv();
-            if (sc(0) < 0) fatal("unterminated comment");
-            adv(); adv();
+            skip_comment();
             white = 1;
             continue;
         }
@@ -927,10 +986,18 @@ int lex_chars(void)
         if (is_id1(c)) {
             start = src->pos;
             /* identifiers never straddle a refill: make sure it is buffered */
-            d = 0;
-            while (is_id1(sc(d)) || is_dig(sc(d))) d++;
-            tok.id = intern(src->buf + src->pos, d);
-            while (d > 0) { adv(); d--; }
+            need(128);
+            {
+                Src *s = src;
+                char *b = s->buf + s->pos;
+                int e = s->len - s->pos;
+                d = 1;
+                while (d < e && (is_id1(b[d]) || is_dig(b[d]))) d++;
+                if (d == e) { d = 0; while (is_id1(sc(d)) || is_dig(sc(d))) d++; }
+                tok.id = intern(s->buf + s->pos, d);
+                s->pos += d;
+                s->col += d;
+            }
             tok.kind = TK_ID;
             return 1;
         }
@@ -1752,6 +1819,8 @@ int elem_size(Type *t)
 /* ------------------------------------------------------------------ */
 
 int last_op_pos = -1;  /* where the last plain opcode was emitted */
+int addi_at = -1;      /* where the last ADDI was emitted (for ADDI + LDW) */
+int inc_at = -1;       /* where the last INC was emitted (for INC + POP) */
 int last_op;
 int addr_at = -1;      /* end of the last relocated address, for LGW */
 
@@ -2163,6 +2232,7 @@ void emit_op(int o)
             v = imm_value(hist_pos[nhist - 1]);
             cpos = hist_pos[nhist - 1];
             op4(OP_ADDI, v);
+            addi_at = cpos - 5;
             return;
         }
     } else if (o >= OP_LADD && o <= OP_DGE) {
@@ -2175,6 +2245,8 @@ int here(void)
 {
     hist_clear();     /* a jump may land here */
     last_op_pos = -1;
+    addi_at = -1;
+    inc_at = -1;
     addr_at = -1;
     last_was_lea = -1;
     return cpos;
@@ -2251,9 +2323,25 @@ void emit_load(Type *t)
             last_op_pos = -1;
             return;
         }
+        /* fuse ADDI + LDW (a struct member through a pointer) */
+        if (addi_at >= 0 && addi_at == cpos - 5 && (code[cpos - 5] & 255) == OP_ADDI) {
+            code[cpos - 5] = OP_LDWO;
+            addi_at = -1;
+            last_op_pos = -1;
+            return;
+        }
         op(OP_LDW);
     }
-    else if (t->kind == T_LLONG || t->kind == T_DOUBLE) op(OP_LDD);
+    else if (t->kind == T_LLONG || t->kind == T_DOUBLE) {
+        /* fuse LEA + LDD */
+        if (last_was_lea >= 0 && last_was_lea == cpos - 3 && (code[cpos - 3] & 255) == OP_LEA && nhist == 0) {
+            code[cpos - 3] = OP_LLD;
+            last_was_lea = -1;
+            last_op_pos = -1;
+            return;
+        }
+        op(OP_LDD);
+    }
     else if (t->kind == T_VOID) error("void value used");
     else error("cannot load this type");
 }
@@ -2277,6 +2365,12 @@ void emit_pop(Type *t)
         if (last_op == OP_STB) { code[cpos - 1] = OP_STBP; last_op_pos = -1; return; }
         if (last_op == OP_STH) { code[cpos - 1] = OP_STHP; last_op_pos = -1; return; }
         if (last_op == OP_STD) { code[cpos - 1] = OP_STDP; last_op_pos = -1; return; }
+    }
+    /* x++ as a statement: the INC pushes nothing */
+    if (inc_at >= 0 && inc_at == cpos - 6 && (code[inc_at] & 255) == OP_INC) {
+        code[inc_at + 1] = code[inc_at + 1] | INC_DROP;
+        inc_at = -1;
+        return;
     }
     while (n > 0) {
         op(OP_POP);
@@ -3300,6 +3394,7 @@ void emit_inc(Type *t, int delta, int post)
     op(OP_INC);
     out1(m);
     out4(delta);
+    inc_at = cpos - 6;
 }
 
 Type *postfix_tail(Type *t)
@@ -3759,11 +3854,47 @@ void skip_statement(void)
     }
 }
 
+/* code[from..to) can be moved: whole instructions, none of them a jump,
+ * call or anything holding a code address */
+int movable(int from, int to)
+{
+    int p = from;
+    int o;
+    while (p < to) {
+        o = code[p] & 255;
+        p++;
+        if (o == OP_IMM8 || o == OP_CALLI) p = p + 1;
+        else if (o == OP_IMM16 || o == OP_LEA || o == OP_LLW || o == OP_CVTU || o == OP_LLD) p = p + 2;
+        else if (o == OP_SYS) p = p + 3;
+        else if (o == OP_IMM || o == OP_LEA32 || o == OP_MEMCPY || o == OP_MEMSET || o == OP_ADDI || o == OP_LGW || o == OP_LDWO) p = p + 4;
+        else if (o == OP_INC) p = p + 5;
+        else if (o == OP_JMP || o == OP_JZ || o == OP_JNZ || o == OP_CALL || o == OP_ENTER || o == OP_ENTERV
+                 || (o >= OP_JEQ && o <= OP_JGE) || o == OP_CALLI || o == OP_HALT || o > OP_LAST) return 0;
+    }
+    return p == to;
+}
+
 void cond_jump(int *chain)
 {
     Type *t = expr();
     t = rv(t);
     to_bool(t);
+    /* a constant condition (while (1), if (0)): no test at all */
+    if (nhist >= 1) {
+        int at = hist_pos[nhist - 1];
+        int o = code[at] & 255;
+        int len = 5;
+        if (o == OP_IMM8) len = 2;
+        else if (o == OP_IMM16) len = 3;
+        if (at + len == cpos && (o == OP_IMM8 || o == OP_IMM16 || o == OP_IMM)) {
+            int v = imm_value(at);
+            cpos = at;
+            here();
+            if (v) *chain = 0;
+            else *chain = emit_jump(OP_JMP, 0);
+            return;
+        }
+    }
     *chain = emit_jump(OP_JZ, 0);
 }
 
@@ -3931,6 +4062,12 @@ void statement(void)
         int lcond;
         int linc;
         int jbody;
+        int nl0;
+        int r0;
+        int r1;
+        int nstep;
+        int i;
+        char stepbuf[64];
         int save = frame_size;
         next();
         expect('(', "(");
@@ -3951,10 +4088,39 @@ void statement(void)
         expect(';', ";");
         jbody = emit_jump(OP_JMP, 0);
         linc = here();
+        nl0 = nlines;
+        r0 = nrelocs;
         if (tok.kind != ')') {
             t = expr();
             t = rv(t);
             emit_pop(t);
+        }
+        /* a simple step (no jumps, calls or line entries) is moved after
+         * the body: each turn of the loop then takes one jump, not three */
+        nstep = cpos - linc;
+        if (!errors && nlines == nl0 && nstep <= 64 && movable(linc, cpos)) {
+            for (i = 0; i < nstep; i++) stepbuf[i] = code[linc + i];
+            r1 = nrelocs;
+            cpos = jbody - 1;          /* drop the JMP to the body as well */
+            here();
+            expect(')', ")");
+            cont_target = -1;
+            cont_chain = 0;
+            in_loop++;
+            statement();
+            in_loop--;
+            patch_chain(cont_chain, here());
+            /* relocated addresses in the step move with it */
+            for (i = r0; i < r1; i++) relocs[i] = relocs[i] + (cpos - linc) * 4;
+            for (i = 0; i < nstep; i++) out1(stepbuf[i]);
+            emit_jump(OP_JMP, lcond);
+            patch_chain(brk_chain, here());
+            brk_chain = sv_brk;
+            cont_chain = sv_cont;
+            cont_target = sv_ct;
+            leave_scope();
+            frame_size = save;
+            return;
         }
         emit_jump(OP_JMP, lcond);
         expect(')', ")");

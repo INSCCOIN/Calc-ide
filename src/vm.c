@@ -159,7 +159,7 @@ static void report_error(VM *vm)
 /* memory access                                                       */
 /* ------------------------------------------------------------------ */
 
-static inline void chk(VM *vm, uint32_t a, uint32_t n)
+static __attribute__((noinline, cold)) void chk(VM *vm, uint32_t a, uint32_t n)
 {
     if (a < CBC_DATA_BASE) vm_fail(vm, a == 0 ? "null pointer dereference" : "invalid pointer (near null)");
     if (a > vm->mem_size - n || n > vm->mem_size) vm_fail(vm, "memory access out of bounds");
@@ -1558,7 +1558,10 @@ static int conv_apply(int32_t *ost, int *posp, int op)
 #define RD8() ((int8_t)code[pc++])
 #define RD16() (pc += 2, (int16_t)(code[pc - 2] | (code[pc - 1] << 8)))
 #define RD32() (pc += 4, (int32_t)rd32(code + pc - 4))
-#define MCHK(a, n) do { uint32_t _a = (a); if (_a < CBC_DATA_BASE || _a > memlim - (n)) { vm->cur_op_pc = opc; chk(vm, _a, (n)); } } while (0)
+/* one unsigned compare: a below CBC_DATA_BASE wraps round to a huge value.
+ * MCHK is for the fixed sizes 1-8; MCHKV for any size. */
+#define MCHK(a, n) do { uint32_t _a = (a); if (_a - CBC_DATA_BASE > memlim - CBC_DATA_BASE - (n)) { vm->cur_op_pc = pc - 1; chk(vm, _a, (n)); } } while (0)
+#define MCHKV(a, n) do { uint32_t _a = (a); if (_a < CBC_DATA_BASE || (n) > memlim || _a > memlim - (n)) { vm->cur_op_pc = pc - 1; chk(vm, _a, (n)); } } while (0)
 /* 64-bit values: low word below, high word on top */
 #define TOP64 (((uint64_t)(uint32_t)ost[osp - 1] << 32) | (uint32_t)ost[osp - 2])
 #define POP64(v) do { v = TOP64; osp -= 2; } while (0)
@@ -1566,7 +1569,19 @@ static int conv_apply(int32_t *ost, int *posp, int op)
 #define PUSH64(v) do { uint64_t _w = (v); if (osp >= OSTK - 1) goto ostk_over; ost[osp] = (int32_t)(uint32_t)_w; ost[osp + 1] = (int32_t)(uint32_t)(_w >> 32); osp += 2; } while (0)
 #define REC 24                  /* frame record: lr fp rec sp vacount pad */
 
-static void vm_exec(VM *vm)
+/* The interpreter runs from SRAM on the PicoCalc: flash (XIP) fetches miss
+ * the cache on big programs, and the dispatch table is read on every
+ * instruction. */
+#ifdef PICO_BUILD
+#define VM_HOT __attribute__((section(".time_critical.vm_exec"), noinline))
+#define VM_HOTDATA __attribute__((section(".data.vm_tab")))
+#else
+#define VM_HOT
+#define VM_HOTDATA
+#endif
+
+#define BUDGET 1024    /* branches and calls between checks for a break key */
+static VM_HOT void vm_exec(VM *vm)
 {
     const uint8_t *code = vm->code;
     uint8_t *mem = vm->mem;
@@ -1575,14 +1590,12 @@ static void vm_exec(VM *vm)
     uint32_t pc = vm->pc, fp = vm->fp, sp = vm->sp, rec = vm->rec, lr = vm->lr;
     uint32_t memlim = vm->mem_size;
     uint32_t csize = vm->code_size;
-    uint32_t opc = pc;
-    uint32_t budget = vm->dbg ? 1 : 4096;
+    uint32_t budget = BUDGET;
     int32_t a, b;
     uint32_t ua, ub;
     uint64_t la, lb;
 
-#define SYNC() do { vm->osp = osp; vm->pc = pc; vm->fp = fp; vm->sp = sp; vm->rec = rec; vm->lr = lr; vm->cur_op_pc = opc; \
-                     vm->icount += 4096 - budget; budget = vm->dbg ? 1 : 4096; } while (0)
+#define SYNC() do { vm->osp = osp; vm->pc = pc; vm->fp = fp; vm->sp = sp; vm->rec = rec; vm->lr = lr; vm->cur_op_pc = pc - 1; } while (0)
 #define LOAD() do { osp = vm->osp; pc = vm->pc; fp = vm->fp; sp = vm->sp; rec = vm->rec; lr = vm->lr; } while (0)
 
 #if !defined(__GNUC__)
@@ -1591,7 +1604,7 @@ static void vm_exec(VM *vm)
     /* computed goto: one indirect jump per instruction */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Woverride-init"
-    static void *const tab[256] = {
+    static void *ftab[256] VM_HOTDATA = {
         [0 ... 255] = &&op_bad,
 #define T(o) [OP_##o] = &&op_##o
         T(HALT), T(IMM), T(IMM8), T(IMM16), T(LEA), T(LEA32), T(LDB), T(LDBU), T(LDH), T(LDHU), T(LDW),
@@ -1606,12 +1619,25 @@ static void vm_exec(VM *vm)
         T(LGTU), T(LGEU), T(DADD), T(DSUB), T(DMUL), T(DDIV), T(DNEG), T(DEQ), T(DNE), T(DLT), T(DLE), T(DGT),
         T(DGE), T(I2L), T(U2L), T(L2I), T(I2D), T(U2D), T(L2D), T(UL2D), T(F2D), T(D2F), T(D2I), T(D2U),
         T(D2L), T(D2UL), T(L2B), T(D2B), T(CVTU), T(ENTERV), T(VASTART), T(STWP), T(STBP), T(STHP), T(STDP),
-        T(JEQ), T(JNE), T(JLT), T(JLE), T(JGT), T(JGE),
+        T(JEQ), T(JNE), T(JLT), T(JLE), T(JGT), T(JGE), T(LLD), T(LDWO),
 #undef T
     };
+    /* the debugger: every instruction goes through op_dbg first */
+    static void *dtab[256] VM_HOTDATA = { [0 ... 255] = &&op_dbg };
 #pragma GCC diagnostic pop
+    void **tab = vm->dbg ? dtab : ftab;
 #define CASE(o) op_##o:
-#define NEXT do { if (--budget == 0) goto housekeeping; opc = pc; if (pc >= csize) goto bad_pc; goto *tab[code[pc++]]; } while (0)
+/* each instruction: count it, check pc, jump. The break key is looked for
+ * every BUDGET branches and calls (TICK), not on every instruction. */
+#define DISPATCH do { if (pc >= csize) goto bad_pc; goto *tab[code[pc++]]; } while (0)
+#ifdef VM_PROFILE
+    extern unsigned long vm_hist[256], vm_pair[256][256];
+    static int prev_op;
+#define NEXT do { if (pc < csize) { vm_hist[code[pc]]++; vm_pair[prev_op][code[pc]]++; prev_op = code[pc]; } DISPATCH; } while (0)
+#else
+#define NEXT DISPATCH
+#endif
+#define TICK do { if (--budget == 0) goto housekeeping; } while (0)
 
     for (;;) {
         NEXT;
@@ -1622,6 +1648,9 @@ static void vm_exec(VM *vm)
         CASE(LEA) a = RD16(); PUSH(fp + (uint32_t)a); NEXT;
         CASE(LEA32) a = RD32(); PUSH(fp + (uint32_t)a); NEXT;
         CASE(LLW) a = RD16(); ua = fp + (uint32_t)a; MCHK(ua, 4); PUSH(rd32(mem + ua)); NEXT;
+        CASE(LLD) a = RD16(); ua = fp + (uint32_t)a; MCHK(ua, 8); if (osp >= OSTK - 1) goto ostk_over;
+            ost[osp] = (int32_t)rd32(mem + ua); ost[osp + 1] = (int32_t)rd32(mem + ua + 4); osp += 2; NEXT;
+        CASE(LDWO) a = RD32(); ua = (uint32_t)TOP + (uint32_t)a; MCHK(ua, 4); TOP = (int32_t)rd32(mem + ua); NEXT;
         CASE(LGW) ua = (uint32_t)RD32(); MCHK(ua, 4); PUSH(rd32(mem + ua)); NEXT;
         CASE(LDB) ua = (uint32_t)TOP; MCHK(ua, 1); TOP = (int8_t)mem[ua]; NEXT;
         CASE(LDBU) ua = (uint32_t)TOP; MCHK(ua, 1); TOP = mem[ua]; NEXT;
@@ -1681,10 +1710,10 @@ static void vm_exec(VM *vm)
         CASE(UTOF2) NXT = f2i((float)(uint32_t)NXT); NEXT;
         CASE(ITOF) CASE(UTOF) CASE(FTOI) CASE(FTOU) CASE(SEXT8) CASE(ZEXT8) CASE(SEXT16) CASE(ZEXT16)
         CASE(L2I) CASE(L2B) CASE(D2B) CASE(L2D) CASE(UL2D) CASE(D2F) CASE(D2I) CASE(D2U) CASE(D2L) CASE(D2UL)
-            conv_apply(ost, &osp, code[opc]); NEXT;
+            conv_apply(ost, &osp, code[pc - 1]); NEXT;
         CASE(I2L) CASE(U2L) CASE(I2D) CASE(U2D) CASE(F2D)
             if (osp >= OSTK) goto ostk_over;
-            conv_apply(ost, &osp, code[opc]); NEXT;
+            conv_apply(ost, &osp, code[pc - 1]); NEXT;
         CASE(CVTU) {
             int cop = code[pc++], n = code[pc++], k;
             int32_t keep[2];
@@ -1735,10 +1764,10 @@ static void vm_exec(VM *vm)
         CASE(DMUL) POP64(lb); SETTOP64(d2u(u2d(TOP64) * u2d(lb))); NEXT;
         CASE(DDIV) POP64(lb); SETTOP64(d2u(u2d(TOP64) / u2d(lb))); NEXT;
         CASE(DNEG) TOP = (int32_t)((uint32_t)TOP ^ 0x80000000u); NEXT;
-        CASE(JMP) pc = (uint32_t)RD32(); NEXT;
-        CASE(JZ) a = RD32(); if (POP() == 0) pc = (uint32_t)a; NEXT;
-        CASE(JNZ) a = RD32(); if (POP() != 0) pc = (uint32_t)a; NEXT;
-#define JCMP(o, expr) CASE(o) a = RD32(); b = POP(); ua = (uint32_t)POP(); if (expr) pc = (uint32_t)a; NEXT;
+        CASE(JMP) pc = (uint32_t)RD32(); TICK; NEXT;
+        CASE(JZ) a = RD32(); if (POP() == 0) { pc = (uint32_t)a; TICK; } NEXT;
+        CASE(JNZ) a = RD32(); if (POP() != 0) { pc = (uint32_t)a; TICK; } NEXT;
+#define JCMP(o, expr) CASE(o) a = RD32(); b = POP(); ua = (uint32_t)POP(); if (expr) { pc = (uint32_t)a; TICK; } NEXT;
         JCMP(JEQ, (int32_t)ua == b)
         JCMP(JNE, (int32_t)ua != b)
         JCMP(JLT, (int32_t)ua < b)
@@ -1746,7 +1775,7 @@ static void vm_exec(VM *vm)
         JCMP(JGT, (int32_t)ua > b)
         JCMP(JGE, (int32_t)ua >= b)
 #undef JCMP
-        CASE(CALL) a = RD32(); lr = pc; pc = (uint32_t)a; NEXT;
+        CASE(CALL) a = RD32(); lr = pc; pc = (uint32_t)a; TICK; NEXT;
         CASE(CALLI) {
             int n = code[pc++], i;
             ua = (uint32_t)ost[osp - n - 1];
@@ -1758,12 +1787,13 @@ static void vm_exec(VM *vm)
             }
             lr = pc;
             pc = ua;
+            TICK;
             NEXT;
         }
         CASE(ENTER) CASE(ENTERV) {
-            int np = code[pc++], nv = 0, total, i;
+            int isv = code[pc - 1] == OP_ENTERV, np = code[pc++], nv = 0, total, i;
             uint32_t size = (uint32_t)RD32(), r;
-            if (code[opc] == OP_ENTERV) {
+            if (isv) {
                 nv = POP();
                 if (nv < 0 || nv > osp) goto bad_op;
             }
@@ -1813,15 +1843,15 @@ static void vm_exec(VM *vm)
             uint32_t n = (uint32_t)RD32();
             uint32_t src = (uint32_t)POP();
             uint32_t dst = (uint32_t)TOP;
-            MCHK(src, n);
-            MCHK(dst, n);
+            MCHKV(src, n);
+            MCHKV(dst, n);
             memmove(mem + dst, mem + src, n);
             NEXT;
         }
         CASE(MEMSET) {
             uint32_t n = (uint32_t)RD32();
             uint32_t dst = (uint32_t)POP();
-            MCHK(dst, n);
+            MCHKV(dst, n);
             memset(mem + dst, 0, n);
             NEXT;
         }
@@ -1861,6 +1891,7 @@ static void vm_exec(VM *vm)
                 memcpy(&o64, mem + ua, 8);
                 n64 = (mode & 7) == INC_L ? o64 + (uint64_t)(int64_t)d : d2u(u2d(o64) + (double)d);
                 memcpy(mem + ua, &n64, 8);
+                if (mode & INC_DROP) { osp--; NEXT; }
                 if (osp >= OSTK) goto ostk_over;
                 la = (mode & INC_POST) ? o64 : n64;
                 ost[osp - 1] = (int32_t)(uint32_t)la;
@@ -1868,7 +1899,8 @@ static void vm_exec(VM *vm)
                 NEXT;
             }
             }
-            TOP = (mode & INC_POST) ? old : nw;
+            if (mode & INC_DROP) osp--;
+            else TOP = (mode & INC_POST) ? old : nw;
             NEXT;
         }
 op_bad:
@@ -1888,29 +1920,34 @@ ostk_over:
         SYNC();
         vm_fail(vm, "expression stack overflow (recursion too deep?)");
 housekeeping:
-        if (vm->dbg) {          /* the debugger: look at every instruction */
-            vm->icount++;
-            if (dbg_is_line(pc)) {
-                SYNC();
-                dbg_event(vm);
-                LOAD();
-            }
-            budget = 1;
-            opc = pc;
-            if (pc >= csize) goto bad_pc;
-            goto *tab[code[pc++]];
-        }
-        budget = 4096;
-        vm->icount += 4096;
+        budget = BUDGET;
         if (hal_millis() - vm->last_poll >= 50) {
             vm->last_poll = hal_millis();
             SYNC();
+            vm->cur_op_pc = pc;
             if (con_poll_break()) vm_fail(vm, "break");
             con_flush();
         }
-        opc = pc;
+        DISPATCH;
+op_dbg:                     /* the debugger: look at every instruction */
+        pc--;
+        if (dbg_is_line(pc)) {
+            SYNC();
+            dbg_event(vm);
+            LOAD();
+            if (!vm->dbg) tab = ftab;
+        }
         if (pc >= csize) goto bad_pc;
-        goto *tab[code[pc++]];
+        if (--budget == 0) {
+            budget = BUDGET;
+            if (hal_millis() - vm->last_poll >= 50) {
+                vm->last_poll = hal_millis();
+                SYNC();
+                if (con_poll_break()) vm_fail(vm, "break");
+                con_flush();
+            }
+        }
+        goto *ftab[code[pc++]];
     }
 }
 #undef REC
