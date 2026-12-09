@@ -1,0 +1,3 @@
+version: 1.0
+desc: the settings app: every OS, memory, CPU, keyboard, Wi-Fi and package setting
+run: settings.c

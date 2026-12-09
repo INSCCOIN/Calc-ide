@@ -224,43 +224,6 @@ int c_net(int argc, char **argv)
     return 1;
 }
 
-int c_ping(int argc, char **argv)
-{
-    uint32_t ip;
-    char s[16];
-    int i, count = g_net.ping_count, ok = 0, r, sum = 0, mn = 1 << 30, mx = 0;
-    const char *host = 0;
-    if (!need_net("ping")) return 1;
-    for (i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-c") && i + 1 < argc) count = atoi(argv[++i]);
-        else host = argv[i];
-    }
-    if (!host) { con_puts("usage: ping HOST [-c N]  (-c 0 = until a key is pressed)\n"); return 1; }
-    if ((r = net_lookup(host, &ip)) != NET_OK) { con_printf("ping: %s: %s\n", host, net_strerror(r)); return 1; }
-    net_ipstr(ip, s);
-    con_printf("PING %s (%s)\n", host, s);
-    for (i = 0; count <= 0 || i < count; i++) {
-        uint32_t t0 = hal_millis();
-        con_flush();
-        r = net_ping(ip, i + 1, 2000);
-        if (r == NET_EBREAK) break;
-        if (r >= 0) {
-            con_printf("reply from %s: seq=%d time=%d ms\n", s, i + 1, r);
-            ok++; sum += r;
-            if (r < mn) mn = r;
-            if (r > mx) mx = r;
-        } else if (r == NET_ENOTSUP) { con_printf("ping: %s\n", "ICMP is not allowed here"); return 1; }
-        else con_printf("seq=%d %s\n", i + 1, net_strerror(r));
-        /* one a second */
-        while (hal_millis() - t0 < 1000 && (count <= 0 || i + 1 < count))
-            if (con_poll_break()) { i++; goto done; } else hal_sleep_ms(20);
-    }
-done:
-    con_printf("%d sent, %d received, %d%% lost", i, ok, i ? (i - ok) * 100 / i : 0);
-    if (ok) con_printf(", %d/%d/%d ms min/avg/max", mn, sum / ok, mx);
-    con_puts("\n");
-    return ok ? 0 : 1;
-}
 
 /* wget ----------------------------------------------------------------- */
 

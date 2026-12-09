@@ -1,0 +1,3 @@
+version: 1.0
+desc: live system monitor: memory, CPU, temperature, battery, uptime
+run: top.c

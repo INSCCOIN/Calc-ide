@@ -487,17 +487,21 @@ const void *hal_pf_read(int page)
 
 int hal_pf_write(int page, const void *data, int len)
 {
-    static uint8_t buf[FLASH_SECTOR_SIZE];
+    uint8_t *buf;
     uint32_t off, ints;
+    int ok;
     if (!pf_check() || page < 0 || page >= PF_PAGES || len < 0 || len > FLASH_SECTOR_SIZE) return 0;
-    memset(buf, 0xFF, sizeof buf);
+    if (!(buf = (uint8_t *)malloc(FLASH_SECTOR_SIZE))) return 0;     /* only while writing */
+    memset(buf, 0xFF, FLASH_SECTOR_SIZE);
     if (len) memcpy(buf, data, (size_t)len);
     off = (uint32_t)PF_OFFSET + (uint32_t)page * FLASH_SECTOR_SIZE;
     ints = save_and_disable_interrupts();
     flash_range_erase(off, FLASH_SECTOR_SIZE);
     flash_range_program(off, buf, FLASH_SECTOR_SIZE);
     restore_interrupts(ints);
-    return memcmp((const void *)(XIP_BASE + off), buf, FLASH_SECTOR_SIZE) == 0;
+    ok = memcmp((const void *)(XIP_BASE + off), buf, FLASH_SECTOR_SIZE) == 0;
+    free(buf);
+    return ok;
 }
 
 int hal_pf_erase(int page)
@@ -588,7 +592,13 @@ const char hal_fw_id[] = "CALCIDE-FW-ID:v=" CALCIDE_VERSION ";b=" FW_CHIP ";";
 /* Copies the staged image over the running one, then restarts. Runs from
  * RAM with interrupts off: once sector 0 is erased there is no firmware to
  * return to. Only RAM code and the boot ROM (through flash_range_*) run. */
-static uint8_t fw_sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
+static uint8_t *fw_sector;     /* malloc'd by the install and save calls, not kept idle */
+static int fw_buf(char *err, int errlen)
+{
+    if (!fw_sector) fw_sector = (uint8_t *)malloc(FLASH_SECTOR_SIZE);
+    if (!fw_sector) snprintf(err, (size_t)errlen, "out of memory");
+    return fw_sector != 0;
+}
 
 static void __no_inline_not_in_flash_func(fw_commit)(uint32_t stage, uint32_t len)
 {
@@ -630,6 +640,7 @@ int hal_fw_install(const char *path, char *err, int errlen)
     vfile *f;
     uint32_t len, stage, off, ints, end = (uint32_t)((uintptr_t)&__flash_binary_end - XIP_BASE);
     int n;
+    if (!fw_buf(err, errlen)) return 1;
 #ifdef CALCIDE_SDBOOT
     (void)f; (void)len; (void)stage; (void)off; (void)ints; (void)end; (void)n; (void)path;
     snprintf(err, (size_t)errlen, "the SD boot launcher installs apps itself");
@@ -680,6 +691,8 @@ int hal_fw_install(const char *path, char *err, int errlen)
 /* the running image, from the start of flash to the end of the binary */
 int hal_fw_save_current(const char *path, char *err, int errlen)
 {
+
+    if (!fw_buf(err, errlen)) return 1;
 #ifdef CALCIDE_SDBOOT
     (void)path;
     snprintf(err, (size_t)errlen, "the SD boot launcher keeps apps on the SD card");

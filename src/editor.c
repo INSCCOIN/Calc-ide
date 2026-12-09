@@ -16,12 +16,10 @@
  *   Ctrl+O  open another file   F1  help   Esc / Ctrl+Q  quit
  */
 #include "editor.h"
-#include "fmt.h"
 #include "console.h"
 #include "config.h"
 #include "vfs.h"
 #include "hal.h"
-#include "make.h"
 #include "shell.h"
 #include <string.h>
 #include <stdlib.h>
@@ -484,40 +482,10 @@ static int load(const char *path)
     return 1;
 }
 
-/* the whole text through fmt; the cursor stays on its line */
-static void format_buffer(int quiet)
-{
-    int n = len(), i, m, line = 0, col, s;
-    char *in = (char *)malloc((size_t)n + 1), *out;
-    if (!in) return;
-    for (i = 0; i < n; i++) in[i] = (char)ch(i);
-    in[n] = 0;
-    for (i = 0; i < E.pos; i++) if (in[i] == '\n') line++;
-    s = line_start(E.pos);
-    col = E.pos - s;
-    while (col > 0 && (in[s] == ' ')) { s++; col--; }       /* keep the place within the code */
-    out = fmt_c(in, n, g_conf.tabsize, &m);
-    free(in);
-    if (!out) { snprintf(E.msg, sizeof E.msg, "Out of memory"); return; }
-    {
-        int same = m == n;
-        for (i = 0; same && i < n; i++) if (ch(i) != (unsigned char)out[i]) same = 0;
-        if (same) { if (!quiet) snprintf(E.msg, sizeof E.msg, "Already tidy"); free(out); return; }
-    }
-    del(0, n);
-    ins(0, out, m);
-    E.pos = pos_of_line(line);
-    { int e = line_end(E.pos), p = E.pos; while (p < e && ch(p) == ' ') p++; E.pos = p + col > e ? e : p + col; }
-    E.top = E.top_line = 0;                                  /* the scroll code finds the cursor again */
-    if (!quiet) snprintf(E.msg, sizeof E.msg, "Formatted");
-    free(out);
-}
-
 static int save(void)
 {
     char *out;
     int i, n, ok;
-    if (g_conf.fmt_save && E.path[0] && fmt_is_c(E.path)) format_buffer(1);
     n = len();
     if (!E.path[0]) {
         char name[VFS_PATH] = "";
@@ -624,14 +592,8 @@ static void build(int and_run)
     con_place_cursor(-1, -1);
     con_default_color();
     con_clear();
-    {
-        char dir[VFS_PATH];
-        if (make_find(E.path, dir)) rc = make_build(dir, out, &line);   /* a project: all of it */
-        else {
-            con_printf("Compiling %s ...\n", vfs_basename(E.path));
-            rc = shell_compile(E.path, out, &line);
-        }
-    }
+    con_printf("Compiling %s ...\n", vfs_basename(E.path));
+    rc = shell_compile(E.path, out, &line);
     if (rc == 0 && and_run) {
         con_printf("\n");
         shell_run_program(out, E.path);
@@ -805,7 +767,7 @@ static void key(int k)
         break;
     }
     case KEY_CTRL('s'): save(); break;
-    case KEY_F8: case KEY_CTRL('l'): format_buffer(0); break;
+    case KEY_F8: case KEY_CTRL('l'): snprintf(E.msg, sizeof E.msg, "Tidy code: pkg install fmt, then fmt FILE"); break;
     case KEY_CTRL('f'): {
         if (prompt("Find: ", E.find, sizeof E.find) > 0) find_next(E.pos);
         break;

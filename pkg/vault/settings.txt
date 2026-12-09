@@ -1,3 +1,0 @@
-# label | key | type | default | help
-Lock after | lock | int 1..120 | 5 | minutes the vault stays open without a key
-Key size | bits | choice 256,512 | 256 | bits for the encryption

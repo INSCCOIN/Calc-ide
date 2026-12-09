@@ -10,9 +10,8 @@ run: basic.c
 name: benchpkg
 version: 1.0
 desc: System performance benchmark - raw numbers for compile, VM, malloc, loops
-files: bench.c
+files: README.md bench.c
 run: bench.c
-data: bench_results.txt
 
 name: bigclock
 version: 1.0
@@ -33,6 +32,12 @@ files: browse.c settings.txt
 run: browse.c
 needs: ui
 
+name: c
+version: 1.0
+desc: a C prompt - type a line of C and it runs at once
+files: c.c
+run: c.c
+
 name: calendar
 version: 1.0
 desc: Month calendar; events in a text file; calendar remind for cron
@@ -41,11 +46,39 @@ run: calendar.c
 needs: ui notify
 data: events.txt
 
+name: ccsrc
+version: 1.0
+desc: the compiler's own source, to compile the compiler on the PicoCalc (self-hostin
+files: cc.c ccport.h ops.h prelude.h
+
+name: classic
+version: 1.0
+desc: everything 0.66 had built in: settings, fm, top, fmt, c, xfer, play, songs, the
+files: 
+needs: settings fm top fmt c xfer play songs theme examples
+
 name: db
 version: 1.0
 desc: A tiny database: key/value stores and CSV tables, db query; db.h for C
 files: db.c db.h
 run: db.c
+
+name: examples
+version: 1.0
+desc: example programs: graphics, sound, files, networking, life, mandelbrot...
+files: blink.c chatserver.c drums.c fib.c files.c graphics.c guess.c hello.c jukebox.c keys.c life.c mandel.c netfetch.c pfdemo.c precision.c primes.c serial.c structs.c sysinfo.c tune.c
+
+name: fm
+version: 1.0
+desc: file manager: browse, open, run, copy, rename and delete files
+files: fm.c
+run: fm.c
+
+name: fmt
+version: 1.0
+desc: tidy the indentation and spacing of C files
+files: fmt.c
+run: fmt.c
 
 name: game
 version: 1.0
@@ -101,6 +134,12 @@ desc: Phone notifications via ntfy or a webhook: notify "backup done" (Wi-Fi)
 files: notify.c notify.h settings.txt
 run: notify.c
 
+name: play
+version: 1.0
+desc: play notes, .song files and .wav files; -o renders a song to .wav
+files: play.c
+run: play.c
+
 name: rpn
 version: 1.0
 desc: A reverse Polish notation calculator
@@ -114,26 +153,47 @@ files: rss.c settings.txt
 run: rss.c
 needs: notify
 
+name: settings
+version: 1.0
+desc: the settings app: every OS, memory, CPU, keyboard, Wi-Fi and package setting
+files: settings.c
+run: settings.c
+
 name: snake
 version: 1.0
 desc: Snake: steer with the arrow keys, eat to grow
 files: snake.c
 run: snake.c
 
+name: songs
+version: 1.0
+desc: 13 songs for play (pkg install play): play /bin/pkg/songs/canon.song
+files: beat.song canon.song caravan.song chiptune.song demo.song furelise.song lavalamp.song mandala.song ode.song shapes.song sunrise.song tangerine.song velvetfuzz.song
+needs: play
+
+name: theme
+version: 1.0
+desc: apply a colour theme from /bin/themes (theme NAME)
+files: theme.c
+run: theme.c
+
 name: theme-forest
 version: 1.0
 desc: Theme: greens on black (theme forest)
 files: forest.theme
+needs: theme
 
 name: theme-ocean
 version: 1.0
 desc: Theme: deep blue shell, cyan editor (theme ocean)
 files: ocean.theme
+needs: theme
 
 name: theme-sunset
 version: 1.0
 desc: Theme: warm brown and amber (theme sunset)
 files: sunset.theme
+needs: theme
 
 name: timer
 version: 1.0
@@ -145,6 +205,12 @@ name: toolbox
 version: 1.0
 desc: Handy scripts: backup.sh and sysreport.sh, with a settings page
 files: backup.sh settings.txt sysreport.sh
+
+name: top
+version: 1.0
+desc: live system monitor: memory, CPU, temperature, battery, uptime
+files: top.c
+run: top.c
 
 name: ui
 version: 1.0
@@ -165,13 +231,6 @@ files: unzip.c
 run: unzip.c
 needs: zip
 
-name: vault
-version: 1.0
-desc: Password vault: named passwords, encrypted; vault get NAME
-files: settings.txt vault.c
-run: vault.c
-needs: ui
-
 name: weather
 version: 2.0
 desc: Weather dashboard from wttr.in; weather summary sends it to your phone
@@ -190,6 +249,12 @@ version: 1.0
 desc: Time in 30 cities with summer time: worldclock [CITY...]
 files: worldclock.c
 run: worldclock.c
+
+name: xfer
+version: 1.0
+desc: USB file transfer with a PC (pair with tools/calcxfer.py)
+files: xfer.c
+run: xfer.c
 
 name: zip
 version: 1.0

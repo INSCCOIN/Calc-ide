@@ -1,7 +1,5 @@
-# sysreport.sh: version, memory, disk and battery in one file
+# sysreport.sh: version and memory in one file (live view: pkg install top)
 out=$(setting toolbox report)
 version > $out
 mem >> $out
-df >> $out
-battery >> $out
 echo report saved in $out

@@ -293,6 +293,27 @@ int conf_get(const char *key, char *out, int cap)
     return 0;
 }
 
+/* the i-th setting as "KEY<TAB>VALUE<TAB>KIND" for the settings package;
+ * KIND is "int LO HI", "color" or "text". 0 past the last one. */
+int conf_key(int i, char *out, int cap)
+{
+    static const char *const texts[] = {"prompt", "home", "autoexec", "splash_image", "break_key", "script_path", "lock_pin", 0};
+    char v[100];
+    int n;
+    for (n = 0; ikeys[n].key; n++) ;
+    if (i < 0) return 0;
+    if (i < n) {
+        if (ikeys[i].color) snprintf(out, (size_t)cap, "%s\t%s\tcolor", ikeys[i].key, conf_color_name(*ikeys[i].ip));
+        else snprintf(out, (size_t)cap, "%s\t%d\tint %d %d", ikeys[i].key, *ikeys[i].ip, ikeys[i].lo, ikeys[i].hi);
+        return 1;
+    }
+    i -= n;
+    if (!texts[i]) return 0;
+    conf_get(texts[i], v, sizeof v);
+    snprintf(out, (size_t)cap, "%s\t%s\ttext", texts[i], v);
+    return 1;
+}
+
 static void emit(char **p, char *end, const char *fmt, ...)
 {
     va_list ap;

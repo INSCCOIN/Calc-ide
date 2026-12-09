@@ -9,14 +9,6 @@
 #include "script.h"
 #include "settings.h"
 #include "cron.h"
-#include "top.h"
-#include "make.h"
-#include "share.h"
-#include "fm.h"
-#include "fmt.h"
-#include "repl.h"
-#include "learn.h"
-#include "crypt.h"
 #include "console.h"
 #include "config.h"
 #include "vfs.h"
@@ -26,13 +18,10 @@
 #include "vm.h"
 #include "cc.h"
 #include "editor.h"
-#include "tracker.h"
-#include "xfer.h"
 #include "netcmds.h"
 #include "net.h"
 #include "lineedit.h"
 #include "sound.h"
-#include "selftest.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -134,18 +123,6 @@ static int countdown(const char *what, int secs)
 /* system commands                                                     */
 /* ------------------------------------------------------------------ */
 
-static int c_battery(int argc, char **argv)
-{
-    int ch = 0, pct = hal_battery(&ch), i, bar;
-    if (pct < 0) { err("battery", "cannot read the battery (keyboard controller did not answer)", 0); return 1; }
-    con_printf("Battery: %d%%  %s\n[", pct, ch ? "charging" : "on battery");
-    bar = pct / 5;
-    con_set_fg(pct > 50 ? 10 : pct > 20 ? 11 : 9);
-    for (i = 0; i < 20; i++) con_putc(i < bar ? '#' : '.');
-    con_default_color();
-    con_puts("]\n");
-    return 0;
-}
 
 static int c_shutdown(int argc, char **argv)
 {
@@ -169,34 +146,7 @@ static int c_reset(int argc, char **argv)
     return 0;
 }
 
-static int c_width(int argc, char **argv)
-{
-    if (argc < 2) { con_printf("width %d (40 = 8x10 font, 64 = 5x10 font)\n", con_cols()); return 0; }
-    if (atoi(argv[1]) != 40 && atoi(argv[1]) != 64) { err("width", "use 40 or 64", 0); return 1; }
-    g_conf.width = atoi(argv[1]);
-    g_conf.font = g_conf.width == 64;
-    con_set_width(g_conf.width);
-    con_clear();
-    conf_save();
-    con_printf("%d x %d\n", con_cols(), con_rows());
-    return 0;
-}
 
-static int c_font(int argc, char **argv)
-{
-    if (argc < 2) {
-        con_printf("font %s  (fonts: 8x10 = 40 columns, 5x10 = 64 columns)\n", g_conf.font ? "5x10" : "8x10");
-        return 0;
-    }
-    if (!strcmp(argv[1], "8x10") || !strcmp(argv[1], "0") || !strcasecmp(argv[1], "dos")) g_conf.font = 0;
-    else if (!strcmp(argv[1], "5x10") || !strcmp(argv[1], "1") || !strcasecmp(argv[1], "small")) g_conf.font = 1;
-    else { err("font", "use 8x10 or 5x10", 0); return 1; }
-    g_conf.width = g_conf.font ? 64 : 40;
-    con_set_width(g_conf.width);
-    con_clear();
-    conf_save();
-    return 0;
-}
 
 static int c_screenshot(int argc, char **argv)
 {
@@ -216,111 +166,9 @@ static int c_cls(int argc, char **argv)
 }
 
 typedef struct { const char *name; int fg, bg, efg, ebg; } Theme;
-static const Theme themes[] = {
-    {"dos", 7, 0, 15, 4},
-    {"classic", 15, 4, 15, 4},
-    {"turbo", 14, 1 + 3, 14, 4},
-    {"green", 10, 0, 10, 0},
-    {"amber", 11, 0, 11, 0},
-    {"paper", 0, 15, 0, 15},
-    {"matrix", 2, 0, 10, 0},
-    {"night", 12, 0, 7, 0},
-    {0, 0, 0, 0, 0}
-};
 
-/* a theme file, /bin/themes/NAME.theme: "key = colour" lines with the
- * colour settings (fg, bg, editor_fg, keyword_color, ...) */
-static int theme_file(const char *name)
-{
-    char path[VFS_PATH], *t, *line, *next;
-    int n = 0;
-    if (!*name || strchr(name, '/') || strchr(name, '.')) return 0;
-    snprintf(path, sizeof path, "/bin/themes/%.60s.theme", name);
-    if (!(t = vfs_load(path, 0, 0))) return 0;
-    for (line = t; line && *line; line = next) {
-        char *eq, *k, *v, *e;
-        size_t kl;
-        next = strchr(line, '\n');
-        if (next) *next++ = 0;
-        if (*line == '#' || !(eq = strchr(line, '='))) continue;
-        *eq = 0;
-        k = line; v = eq + 1;
-        while (*k == ' ' || *k == '\t') k++;
-        while (*v == ' ' || *v == '\t') v++;
-        for (e = k + strlen(k); e > k && (e[-1] == ' ' || e[-1] == '\t'); ) *--e = 0;
-        for (e = v + strlen(v); e > v && (e[-1] == ' ' || e[-1] == '\r' || e[-1] == '\t'); ) *--e = 0;
-        kl = strlen(k);
-        /* colours only: a theme cannot change other settings */
-        if (strcmp(k, "fg") && strcmp(k, "bg") && strncmp(k, "editor_", 7) && strncmp(k, "status_", 7) &&
-            !(kl > 6 && !strcmp(k + kl - 6, "_color"))) continue;
-        if (conf_color(v) < 0) continue;
-        if (conf_set(k, v) > 0) n++;
-    }
-    free(t);
-    return n > 0;
-}
 
-static void theme_list(void)
-{
-    int i;
-    void *d;
-    vdirent e;
-    con_puts("themes:");
-    for (i = 0; themes[i].name; i++) con_printf(" %s", themes[i].name);
-    if (vfs_mounted() && (d = vfs_opendir("/bin/themes")) != 0) {
-        while (vfs_readdir(d, &e) == 1) {
-            size_t l = strlen(e.name);
-            if (l > 6 && !strcasecmp(e.name + l - 6, ".theme")) con_printf(" %.*s", (int)(l - 6), e.name);
-        }
-        vfs_closedir(d);
-    }
-    con_puts("\n");
-}
 
-static int c_color(int argc, char **argv)
-{
-    int fg, bg, i;
-    if (argc < 2) {
-        con_printf("color %s on %s   (editor %s on %s)\n", conf_color_name(g_conf.fg), conf_color_name(g_conf.bg),
-                   conf_color_name(g_conf.ed_fg), conf_color_name(g_conf.ed_bg));
-        con_puts("usage: color FG [BG] | color theme NAME | color list\n");
-        theme_list();
-        return 0;
-    }
-    if (!strcmp(argv[1], "list")) {
-        for (i = 0; i < 16; i++) {
-            con_set_color(i == 0 ? 7 : i, i == 0 ? 8 : 0);
-            con_printf("%2d %-13s", i, conf_color_name(i));
-            con_default_color();
-            if (i % 2 == 1 || con_cols() < 64) con_puts("\n");
-        }
-        con_default_color();
-        return 0;
-    }
-    if (!strcmp(argv[1], "theme") || !strcmp(argv[0], "theme")) {
-        const char *n = !strcmp(argv[0], "theme") ? argv[1] : (argc > 2 ? argv[2] : "");
-        if (!strcmp(n, "list")) { theme_list(); return 0; }
-        for (i = 0; themes[i].name; i++) if (!strcasecmp(themes[i].name, n)) break;
-        if (themes[i].name) {
-            g_conf.fg = themes[i].fg; g_conf.bg = themes[i].bg;
-            g_conf.ed_fg = themes[i].efg; g_conf.ed_bg = themes[i].ebg;
-        } else if (!theme_file(n)) { err("theme", "unknown theme (theme list)", n); return 1; }
-        con_default_color();
-        con_clear();
-        conf_save();
-        return 0;
-    }
-    fg = conf_color(argv[1]);
-    bg = argc > 2 ? conf_color(argv[2]) : g_conf.bg;
-    if (fg < 0 || bg < 0) { err("color", "colours are 0-15 or names (color list)", 0); return 1; }
-    if (fg == bg) { err("color", "foreground and background are the same", 0); return 1; }
-    g_conf.fg = fg;
-    g_conf.bg = bg;
-    con_default_color();
-    con_clear();
-    conf_save();
-    return 0;
-}
 
 static int onoff(const char *s, int cur)
 {
@@ -358,121 +206,11 @@ static int c_beep(int argc, char **argv)
     return 0;
 }
 
-static int c_mute(int argc, char **argv)
-{
-    int v = onoff(argc > 1 ? argv[1] : 0, g_conf.mute);
-    if (v < 0) { err("mute", "use on or off", 0); return 1; }
-    g_conf.mute = v;
-    if (v) hal_tone_off();
-    conf_save();
-    con_printf("sound %s\n", v ? "muted" : "on");
-    return 0;
-}
 
-static int c_df(int argc, char **argv)
-{
-    uint32_t tot, fr;
-    if (!need_sd("df")) return 1;
-    if (!vfs_space(&tot, &fr)) { err("df", vfs_error(), 0); return 1; }
-    con_printf("SD card (%s)\n", vfs_fstype());
-    con_printf(" total %8u KB  (%u MB)\n", (unsigned)tot, (unsigned)(tot / 1024));
-    con_printf(" used  %8u KB  %d%%\n", (unsigned)(tot - fr), tot ? (int)((uint64_t)(tot - fr) * 100 / tot) : 0);
-    con_printf(" free  %8u KB  (%u MB)\n", (unsigned)fr, (unsigned)(fr / 1024));
-    {
-        int i;
-        for (i = 0; i < vfs_drive_count(); i++) {
-            char L;
-            const char *img, *type;
-            if (!vfs_drive_info(i, &L, &img, 0) || !vfs_drive_space(L, &tot, &fr, &type, 0, 0)) continue;
-            con_printf("%c: %s (%s)\n total %8u KB, free %u KB\n", L, vfs_basename(img), type, (unsigned)tot, (unsigned)fr);
-        }
-    }
-    return 0;
-}
 
-static uint32_t tree_files, tree_dirs, tree_bytes;
 
-static void tree_walk(const char *path, char *prefix, int depth)
-{
-    void *d;
-    vdirent e, cur;
-    int have, pl = (int)strlen(prefix);
-    if (depth > 12) return;
-    d = vfs_opendir(path);
-    if (!d) return;
-    have = vfs_readdir(d, &cur);
-    while (have) {
-        int last;
-        char sz[16];
-        have = vfs_readdir(d, &e);
-        last = !have;
-        if (!more_check()) { vfs_closedir(d); return; }
-        con_printf("%s%s", prefix, last ? "`-- " : "|-- ");
-        if (cur.isdir) {
-            con_set_fg(12);
-            con_printf("%s/\n", cur.name);
-            con_default_color();
-            tree_dirs++;
-            if (pl + 5 < 60) {
-                char sub[VFS_PATH];
-                snprintf(sub, sizeof sub, "%s%s%s", path, strcmp(path, "/") ? "/" : "", cur.name);
-                strcat(prefix, last ? "    " : "|   ");
-                tree_walk(sub, prefix, depth + 1);
-                prefix[pl] = 0;
-            }
-        } else {
-            fmt_size(cur.size, sz);
-            con_printf("%s ", cur.name);
-            con_set_fg(8);
-            con_printf("%s\n", sz);
-            con_default_color();
-            tree_files++;
-            tree_bytes += cur.size;
-        }
-        cur = e;
-    }
-    vfs_closedir(d);
-}
 
-static int c_tree(int argc, char **argv)
-{
-    char path[VFS_PATH], prefix[80] = "";
-    uint32_t tot, fr;
-    if (!need_sd("tree")) return 1;
-    if (!resolve("tree", argc > 1 ? argv[1] : ".", path)) return 1;
-    tree_files = tree_dirs = tree_bytes = 0;
-    page_rows = 0;
-    con_set_fg(12);
-    con_printf("%s\n", path);
-    con_default_color();
-    tree_walk(path, prefix, 0);
-    con_printf("%u directories, %u files, %u KB\n", (unsigned)tree_dirs, (unsigned)tree_files, (unsigned)((tree_bytes + 1023) / 1024));
-    {
-        const char *type;
-        char L = path[1] == ':' ? path[0] : 'C';
-        if (vfs_drive_space(L, &tot, &fr, &type, 0, 0)) con_printf("%c: %u KB used, %u KB free\n", L, (unsigned)(tot - fr), (unsigned)fr);
-    }
-    return 0;
-}
 
-static int c_sd(int argc, char **argv)
-{
-    uint32_t tot, fr;
-    char label[40] = "";
-    con_printf("SD card : %s\n", hal_sd_present() ? "present" : "not detected");
-    con_printf("Type    : %s\n", hal_sd_present() ? (hal_sd_hc() ? "SDHC/SDXC (block addressed)" : "SDSC (byte addressed)") : "-");
-    con_printf("Mounted : %s\n", vfs_mounted() ? "yes" : "no");
-    if (vfs_mounted()) {
-        vfs_label(label, sizeof label);
-        con_printf("Format  : %s\n", vfs_fstype());
-        if (label[0]) con_printf("Label   : %s\n", label);
-        if (vfs_space(&tot, &fr)) {
-            con_printf("Size    : %u MB\n", (unsigned)(tot / 1024));
-            con_printf("Free    : %u MB\n", (unsigned)(fr / 1024));
-        }
-    }
-    return 0;
-}
 
 static void list_drives(void)
 {
@@ -574,102 +312,7 @@ static int c_drives(int argc, char **argv)
     return 0;
 }
 
-/* mkimg FILE.img MB [LABEL] */
-static int c_mkimg(int argc, char **argv)
-{
-    char full[VFS_PATH];
-    int mb;
-    if (argc < 3) { con_puts("usage: mkimg FILE.img MB [LABEL]   (a FAT image of 1-2047 MB)\n"); return 1; }
-    if (!need_sd("mkimg")) return 1;
-    if (!resolve("mkimg", argv[1], full)) return 1;
-    if (vfs_stat(full, 0, 0)) { err("mkimg", "already exists", argv[1]); return 1; }
-    mb = atoi(argv[2]);
-    con_printf("making a %d MB image...\n", mb);
-    con_flush();
-    if (!vfs_mkimage(full, (uint32_t)mb, argc > 3 ? argv[3] : 0)) { err("mkimg", vfs_error(), argv[1]); return 1; }
-    con_printf("%s: %d MB, formatted - mount it with 'mount %s D:'\n", full, mb, argv[1]);
-    return 0;
-}
 
-/* calcfetch: system information beside a logo, like fastfetch */
-static int c_calcfetch(int argc, char **argv)
-{
-    static const char *logo[] = {
-        " .---------.", " |  3.1416 |", " |---------|", " |[7][8][9]|", " |[4][5][6]|",
-        " |[1][2][3]|", " |[0][.][=]|", " '---------'", 0
-    };
-    char lines[16][64], val[64], lab[24];
-    const char *keys[16];
-    int n = 0, i, ncmd = 0, cols = con_cols(), w, ch = 0, pct;
-    uint32_t s = hal_millis() / 1000, tot, fr;
-    size_t rt = hal_ram_total(), rf = hal_ram_free();
-    const char *type;
-#define ROW(k, ...) do { if (n < 16) { keys[n] = k; snprintf(lines[n], sizeof lines[n], __VA_ARGS__); n++; } } while (0)
-    for (i = 0; cmds[i].name; i++) ncmd++;
-    ROW("", "calcide@picocalc");
-    ROW("", "----------------");
-    ROW("OS", "CalcIDE %s", CALCIDE_VERSION);
-    ROW("Host", "ClockworkPi PicoCalc");
-    ROW("CPU", "%s @ %d MHz", hal_chip(), hal_cpu_khz() / 1000);
-    if (s >= 86400) ROW("Uptime", "%ud %uh %um", (unsigned)(s / 86400), (unsigned)(s / 3600 % 24), (unsigned)(s / 60 % 60));
-    else if (s >= 3600) ROW("Uptime", "%uh %um", (unsigned)(s / 3600), (unsigned)(s / 60 % 60));
-    else ROW("Uptime", "%um %us", (unsigned)(s / 60), (unsigned)(s % 60));
-    ROW("Shell", "calcsh, %d cmds", ncmd);
-    ROW("Display", "%dx%d, %s font", con_cols(), con_rows(), g_conf.font ? "5x10" : "8x10");
-    ROW("Memory", "%u/%u KB (%u%%)", (unsigned)((rt - rf) / 1024), (unsigned)(rt / 1024), rt ? (unsigned)((rt - rf) * 100 / rt) : 0u);
-    if (vfs_drive_space('C', &tot, &fr, &type, lab, sizeof lab))
-        ROW("Disk", "%u/%u MB %s", (unsigned)((tot - fr) / 1024), (unsigned)(tot / 1024), type);
-    else ROW("Disk", "no SD card");
-    val[0] = 0;
-    for (i = 0; i < vfs_drive_count(); i++) {
-        char L; const char *img;
-        if (vfs_drive_info(i, &L, &img, 0)) { size_t l = strlen(val); snprintf(val + l, sizeof val - l, "%s%c: %s", l ? ", " : "", L, vfs_basename(img)); }
-    }
-    if (val[0]) ROW("Drives", "%s", val);
-    if (pf_available()) ROW("Pagefile", "%d/%d KB", (pf_total_pages() - 1 - pf_free_pages()) * 4, (pf_total_pages() - 1) * 4);
-    pct = hal_battery(&ch);
-    if (pct >= 0) ROW("Battery", "%d%%%s", pct, ch ? " (charging)" : "");
-    ROW("Temp", "%.1f C", hal_temp_c());
-    ROW("Sound", "%s, vol %d%%", g_conf.mute ? "muted" : "synth", g_conf.volume);
-    if (net_supported()) {
-        char ssid[33], ips[16];
-        uint32_t ip;
-        if (net_wifi_info(ssid, &ip, 0, 0)) { net_ipstr(ip, ips); ROW("Wi-Fi", "%s %s", ips, ssid); }
-        else ROW("Wi-Fi", "%s", "off");
-    }
-#undef ROW
-    w = cols >= 40 ? 13 : 0;                 /* the logo beside the details */
-    for (i = 0; i < n || (w && logo[i] && i < 9); i++) {
-        if (w) {
-            con_set_fg(i < 3 ? 11 : i < 7 ? 14 : 11);
-            con_printf("%-13s", i < 8 && logo[i] ? logo[i] : "");
-        }
-        if (i < n) {
-            int room = cols - w - 1;
-            if (!keys[i][0]) {
-                con_set_fg(i == 0 ? 10 : 8);
-                con_printf("%.*s", room, lines[i]);
-            } else {
-                int kl = (int)strlen(keys[i]) + 2;
-                con_set_fg(10);
-                con_printf("%s: ", keys[i]);
-                con_default_color();
-                con_printf("%.*s", room - kl > 0 ? room - kl : 0, lines[i]);
-            }
-        }
-        con_default_color();
-        con_putc('\n');
-    }
-    /* the 16 colours */
-    for (i = 0; i < 16; i++) {
-        if (i == 0 || i == 8) { int k; for (k = 0; k < w; k++) con_putc(' '); }
-        con_set_color(i, i);
-        con_puts("   ");
-        if (i == 7 || i == 15) { con_default_color(); con_putc('\n'); }
-    }
-    con_default_color();
-    return 0;
-}
 
 static int c_sync(int argc, char **argv)
 {
@@ -702,12 +345,6 @@ static int c_mem(int argc, char **argv)
     return 0;
 }
 
-static int c_uptime(int argc, char **argv)
-{
-    uint32_t s = hal_millis() / 1000;
-    con_printf("up %ud %02u:%02u:%02u\n", (unsigned)(s / 86400), (unsigned)(s / 3600 % 24), (unsigned)(s / 60 % 60), (unsigned)(s % 60));
-    return 0;
-}
 
 static int c_version(int argc, char **argv)
 {
@@ -721,46 +358,8 @@ static int c_version(int argc, char **argv)
     return 0;
 }
 
-static int c_temp(int argc, char **argv)
-{
-    float t = hal_temp_c();
-    con_printf("%s die temperature: %.1f C (%.1f F)\n", hal_chip(), t, t * 9.0f / 5.0f + 32.0f);
-    return 0;
-}
 
-static int c_clock(int argc, char **argv)
-{
-    if (argc > 1) {
-        int *slot = &g_conf.cpu_mhz;
-        const char *v = argv[1];
-        int m;
-        if (!strcasecmp(argv[1], "idle")) { slot = &g_conf.cpu_mhz_idle; v = argc > 2 ? argv[2] : "0"; }
-        else if (!strcasecmp(argv[1], "run")) { slot = &g_conf.cpu_mhz_run; v = argc > 2 ? argv[2] : "0"; }
-        m = atoi(v);
-        if (m != 0 && (m < 48 || m > 300)) { err("clock", "MHz between 48 and 300, or 0 for the default", 0); return 1; }
-        *slot = m;
-        conf_save();
-        clock_idle();
-    }
-    con_printf("CPU clock: %d.%03d MHz\n", hal_cpu_khz() / 1000, hal_cpu_khz() % 1000);
-    con_printf("  base %s, idle %s, run %s\n",
-               g_conf.cpu_mhz ? "set" : "default",
-               g_conf.cpu_mhz_idle ? "set" : "= base", g_conf.cpu_mhz_run ? "set" : "= base");
-    if (g_conf.cpu_mhz || g_conf.cpu_mhz_idle || g_conf.cpu_mhz_run)
-        con_printf("  (cpu_mhz %d, cpu_mhz_idle %d, cpu_mhz_run %d)\n", g_conf.cpu_mhz, g_conf.cpu_mhz_idle, g_conf.cpu_mhz_run);
-    return 0;
-}
 
-static int c_backlight(int argc, char **argv)
-{
-    if (argc < 2) { con_printf("backlight %d, keyboard %d (0-255)\n", g_conf.backlight, g_conf.kbd_light); return 0; }
-    g_conf.backlight = atoi(argv[1]) < 0 ? 0 : atoi(argv[1]) > 255 ? 255 : atoi(argv[1]);
-    if (argc > 2) g_conf.kbd_light = atoi(argv[2]) < 0 ? 0 : atoi(argv[2]) > 255 ? 255 : atoi(argv[2]);
-    hal_backlight(g_conf.backlight);
-    hal_kbdlight(g_conf.kbd_light);
-    conf_save();
-    return 0;
-}
 
 static int c_exit(int argc, char **argv)
 {
@@ -774,15 +373,6 @@ static int c_exit(int argc, char **argv)
     return 0;
 }
 
-static int c_bye(int argc, char **argv)
-{
-    con_puts("Bye!\n");
-    con_flush();
-    hal_sleep_ms(400);
-    vfs_sync();
-    hal_poweroff();
-    return 0;
-}
 
 static int c_bootsel(int argc, char **argv)
 {
@@ -792,123 +382,11 @@ static int c_bootsel(int argc, char **argv)
     return 0;
 }
 
-static int c_play(int argc, char **argv)
-{
-    char notes[256] = "";
-    int i, r;
-    const char *out = 0;
-    if (argc < 2) { con_puts("usage: play NOTES | play FILE.song  [-o OUT.wav]\n  e.g. play T140 C4 E4 G4/2 R C5/2 | K/4 SN/4 K/4 SN/4\n"); return 1; }
-    /* -o OUT.wav anywhere: render to a file instead of the speakers */
-    for (i = 1; i + 1 < argc; i++)
-        if (!strcmp(argv[i], "-o")) {
-            int j;
-            out = argv[i + 1];
-            for (j = i; j + 2 <= argc; j++) argv[j] = argv[j + 2];
-            argc -= 2;
-            break;
-        }
-    if (out) {
-        uint32_t bytes = 0;
-        char src[260];
-        if (!need_sd("play")) return 1;
-        if (argc < 2) { err("play", "nothing to render", 0); return 1; }
-        src[0] = 0;
-        if (argc == 2 && (strchr(argv[1], '.') || strchr(argv[1], '/'))) {
-            char full[VFS_PATH];
-            int isdir = 0;
-            if (vfs_resolve(argv[1], full) && vfs_stat(full, &isdir, 0) && !isdir) snprintf(src, sizeof src, "@%s", full);
-        }
-        if (!src[0])
-            for (i = 1; i < argc; i++) {
-                if (i > 1) strncat(src, " ", sizeof src - strlen(src) - 1);
-                strncat(src, argv[i], sizeof src - strlen(src) - 1);
-            }
-        con_printf("rendering to %s...\n", out);
-        con_flush();
-        r = play_to_wav(src, out, &bytes);
-        if (r < 0) { err("play", play_error(), 0); return 1; }
-        if (r == 1) { con_puts("stopped\n"); return 1; }
-        con_printf("%s: %lu bytes, %lu.%lu s\n", out, (unsigned long)bytes,
-                   (unsigned long)((bytes - 44) / 16000), (unsigned long)((bytes - 44) % 16000 / 1600));
-        return 0;
-    }
-    for (i = 1; i < argc; i++) {
-        if (i > 1) strncat(notes, " ", sizeof notes - strlen(notes) - 1);
-        strncat(notes, argv[i], sizeof notes - strlen(notes) - 1);
-    }
-    if (g_conf.mute) con_puts("(muted - 'mute off' to hear it)\n");
-    /* one argument that names a file: a .song */
-    if (argc == 2 && (strchr(argv[1], '.') || strchr(argv[1], '/')) && vfs_mounted()) {
-        char full[VFS_PATH];
-        int isdir = 0;
-        if (vfs_resolve(argv[1], full) && vfs_stat(full, &isdir, 0) && !isdir) {
-            con_printf("playing %s (break key stops)\n", vfs_basename(full));
-            con_flush();
-            r = play_file(full);
-            if (r < 0) { err("play", play_error(), 0); return 1; }
-            return 0;
-        }
-    }
-    r = play_notes(notes);
-    if (r < 0) { err("play", play_error(), 0); return 1; }
-    return 0;
-}
 
-static int c_wav(int argc, char **argv)
-{
-    int r;
-    if (argc < 2) { con_puts("usage: wav FILE.wav\n"); return 1; }
-    if (!need_sd("wav")) return 1;
-    if (g_conf.mute) con_puts("(muted - 'mute off' to hear it)\n");
-    r = play_wav(argv[1]);
-    if (r < 0) { err("wav", play_error(), 0); return 1; }
-    if (r == 1) con_puts("stopped\n");
-    return 0;
-}
 
-static int c_tracker(int argc, char **argv)
-{
-    if (!need_sd("tracker")) return 1;
-    return tracker_open(argc > 1 ? argv[1] : 0);
-}
 
-static int c_xfer(int argc, char **argv)
-{
-    if (!need_sd("xfer")) return 1;
-    if (argc > 1 && (!strcmp(argv[1], "wifi") || !strcmp(argv[1], "-w"))) return xfer_serve_wifi();
-    if (argc > 1) { con_puts("usage: xfer [wifi]\n"); return 1; }
-    return xfer_serve();
-}
 
-static int c_gpio(int argc, char **argv)
-{
-    int pin, v;
-    if (argc < 2) {
-        con_puts("usage: gpio PIN [in|out|up|down|0|1]\nfree pins:");
-        for (pin = 0; pin < 30; pin++) if (hal_gpio_free(pin)) con_printf(" %d", pin);
-        con_puts("\n");
-        return 0;
-    }
-    pin = atoi(argv[1]);
-    if (!hal_gpio_free(pin)) { err("gpio", "pin is used by the PicoCalc or does not exist", argv[1]); return 1; }
-    if (argc > 2) {
-        const char *m = argv[2];
-        if (!strcasecmp(m, "in")) hal_gpio_mode(pin, HAL_GPIO_IN);
-        else if (!strcasecmp(m, "out")) hal_gpio_mode(pin, HAL_GPIO_OUT);
-        else if (!strcasecmp(m, "up")) hal_gpio_mode(pin, HAL_GPIO_PULLUP);
-        else if (!strcasecmp(m, "down")) hal_gpio_mode(pin, HAL_GPIO_PULLDOWN);
-        else if (!strcmp(m, "0") || !strcmp(m, "1")) { hal_gpio_mode(pin, HAL_GPIO_OUT); hal_gpio_write(pin, m[0] == '1'); }
-        else { err("gpio", "use in, out, up, down, 0 or 1", 0); return 1; }
-    }
-    v = hal_gpio_read(pin);
-    con_printf("GP%d = %d\n", pin, v);
-    return 0;
-}
 
-static int c_selftest(int argc, char **argv)
-{
-    return selftest_run(argc, argv);
-}
 
 #define HIST_FILE "/calcide/history.txt"
 static int c_history(int argc, char **argv)
@@ -1363,17 +841,6 @@ static void hexdump(const uint8_t *d, int n, uint32_t base)
     }
 }
 
-static int c_hex(int argc, char **argv)
-{
-    char *data;
-    int n;
-    if (argc < 2) { con_puts("usage: hex FILE\n"); return 1; }
-    data = vfs_load(argv[1], &n, 0);
-    if (!data) { err("hex", "cannot read", argv[1]); return 1; }
-    hexdump((uint8_t *)data, n, 0);
-    free(data);
-    return 0;
-}
 
 static int c_edit(int argc, char **argv)
 {
@@ -1414,11 +881,20 @@ void clock_idle(void)
 }
 
 /* run a program: faster clock, statistics, exit code */
+static int pkg_command(const char *name, char *path);
+static int in_program;     /* a program is running: system() may not start another */
+extern char vm_after[];
+static char shell_next[200];    /* a command a program asked for with exec_after() */
+extern int vm_usb_old;
+
 static int run_program(const char *path, int argc, char **argv)
 {
     int rc;
     clock_run();
+    in_program++;
+    vm_after[0] = 0;
     rc = vm_run_file(path, argc, argv);
+    in_program--;
     clock_idle();
     con_default_color();
     con_cursor(g_conf.cursor);
@@ -1431,8 +907,15 @@ static int run_program(const char *path, int argc, char **argv)
                    (unsigned)vm_last.reserve_kb, vm_last.from_flash ? ", code in flash" : "", rc);
         con_default_color();
     } else if (rc != 0) con_printf("[exit code %d]\n", rc);
+    if (vm_usb_old >= 0) { con_mirror(vm_usb_old); vm_usb_old = -1; }
+    if (vm_after[0]) {          /* exec_after(): the prompt runs it next (no deeper stack) */
+        snprintf(shell_next, sizeof shell_next, "%s", vm_after);
+        vm_after[0] = 0;
+    }
     return rc;
 }
+
+static int cc_quiet;     /* cc FILE -q */
 
 static int cc_hook(const char *s, int n)
 {
@@ -1452,6 +935,7 @@ static int cc_hook(const char *s, int n)
     }
     if (strstr(s, "error")) con_set_fg(9);
     else if (strstr(s, "warning")) con_set_fg(11);
+    else if (cc_quiet) return n;            /* cc -q: errors and warnings only */
     con_write(s, n);
     con_default_color();
     return n;
@@ -1490,7 +974,7 @@ int shell_compile(const char *src, char *out, int *errline)
     clock_idle();
     cc_out_hook = 0;
     err_line_out = 0;
-    if (rc == 0) {
+    if (rc == 0 && !cc_quiet) {
         con_set_fg(8);
         con_printf("ok, %u ms, %u KB\n", (unsigned)(hal_millis() - t0), (unsigned)(cc_peak_bytes() / 1024));
         con_default_color();
@@ -1516,12 +1000,15 @@ static int c_cc(int argc, char **argv)
     char *av[MAXARGS + 1];
     int has_o = 0;
     if (!need_sd("cc")) return 1;
-    if (argc < 2) { con_puts("usage: cc FILE.c [-o OUT.cbc] [-v]\n"); return 1; }
+    if (argc < 2) { con_puts("usage: cc FILE.c [-o OUT.cbc] [-v] [-q]\n"); return 1; }
     for (i = 1; i < argc; i++) if (!strcmp(argv[i], "-o")) has_o = 1;
     if (!has_o) {
         char out[VFS_PATH];
         int line;
-        return shell_compile(argv[1], out, &line);
+        cc_quiet = argc > 2 && !strcmp(argv[2], "-q");
+        rc = shell_compile(argv[1], out, &line);
+        cc_quiet = 0;
+        return rc;
     }
     /* explicit options: hand them through */
     av[0] = "cc";
@@ -1589,24 +1076,6 @@ static int c_debug_cmd(int argc, char **argv)
     return run_program(out, argc - 1, argv + 1);
 }
 
-static int c_install(int argc, char **argv)
-{
-    int i, n = 0, force = argc > 1 && !strcmp(argv[1], "-f");
-    if (!need_sd("install")) return 1;
-    if (!vfs_stat("/bin", 0, 0)) vfs_mkdir("/bin");   /* programs found by name */
-    for (i = 0; i < embedded_count; i++) {
-        const EmbeddedFile *f = &embedded_files[i];
-        char dir[VFS_PATH];
-        char *s;
-        if (!force && vfs_stat(f->path, 0, 0)) continue;
-        strcpy(dir, f->path);
-        for (s = dir + 1; *s; s++) if (*s == '/') { *s = 0; if (!vfs_stat(dir, 0, 0)) vfs_mkdir(dir); *s = '/'; }
-        if (vfs_save(f->path, f->data, (int)f->len)) { con_printf("  %s\n", f->path); n++; }
-        else err("install", vfs_error(), f->path);
-    }
-    con_printf("%d file(s) written%s\n", n, n ? "" : " (all present; install -f overwrites)");
-    return 0;
-}
 
 /* ------------------------------------------------------------------ */
 /* the page file                                                       */
@@ -1788,67 +1257,34 @@ static int c_pf(int argc, char **argv)
 
 static const Cmd cmds[] = {
     {"help", c_help, "help [CMD]", "list commands, or describe one"},
-    {"battery", c_battery, "battery", "battery level and charging status"},
     {"shutdown", c_shutdown, "shutdown [N]", "power off (after N seconds)"},
     {"reset", c_reset, "reset [N]", "restart the device (after N seconds)"},
     {"restart", c_reset, "restart [N]", "same as reset"},
-    {"width", c_width, "width [40|64]", "switch between 40 and 64 column modes"},
     {"cls", c_cls, "cls", "clear the screen"},
     {"clear", c_cls, "clear", "clear the screen"},
-    {"color", c_color, "color FG [BG] | color list | color theme NAME", "default colours (saved)"},
-    {"theme", c_color, "theme NAME", "colour theme: dos classic turbo green amber paper matrix night"},
-    {"font", c_font, "font [8x10|5x10]", "switch font (8x10 = 40 cols, 5x10 = 64 cols)"},
     {"cursor", c_cursor, "cursor [on|off|block|underline]", "show/hide the cursor, or its shape"},
     {"beep", c_beep, "beep [HZ] [MS]", "play a tone"},
-    {"mute", c_mute, "mute [on|off]", "mute / unmute system sounds"},
-    {"df", c_df, "df", "free and used space on the SD card"},
-    {"tree", c_tree, "tree [DIR]", "directory tree with sizes and SD usage"},
-    {"sd", c_sd, "sd", "SD card information"},
-    {"sdcard", c_sd, "sdcard", "SD card information"},
     {"mount", c_mount, "mount [IMAGE.img D: [ro]]", "mount the SD card, or a FAT image as a drive letter"},
     {"unmount", c_unmount, "unmount [D:]", "unmount an image drive, or the SD card (safe removal)"},
     {"umount", c_unmount, "umount [D:]", "same as unmount"},
     {"drives", c_drives, "drives", "list the SD card and mounted image drives"},
-    {"mkimg", c_mkimg, "mkimg FILE.img MB [LABEL]", "create a blank FAT disk image"},
-    {"calcfetch", c_calcfetch, "calcfetch", "system information with a logo (like fastfetch)"},
     {"sync", c_sync, "sync", "flush file system buffers"},
     {"mem", c_mem, "mem [cache clear]", "free SRAM and the largest block"},
     {"free", c_mem, "free", "same as mem"},
-    {"uptime", c_uptime, "uptime", "time since boot"},
     {"version", c_version, "version", "environment and compiler version"},
     {"ver", c_version, "ver", "same as version"},
-    {"temp", c_temp, "temp", "RP2350 internal temperature"},
-    {"clock", c_clock, "clock [MHZ] | clock idle MHZ | clock run MHZ", "show or set the CPU clock (0 = default)"},
-    {"backlight", c_backlight, "backlight [0-255] [KBD]", "screen and keyboard backlight"},
     {"exit", c_exit, "exit", "leave CalcIDE (back to the PicoCalc launcher)"},
-    {"bye", c_bye, "bye", "say goodbye and power off"},
     {"bootsel", c_bootsel, "bootsel", "reboot into the USB bootloader to flash new firmware"},
     {"history", c_history, "history [-c]", "command history (!N or !! repeats)"},
-    {"play", c_play, "play NOTES | play FILE.song", "play a tune: up to 4 channels split by |, drums K SN HH OH CP TH TL CY"},
-    {"wav", c_wav, "wav FILE", "play a PCM .wav file"},
-    {"tracker", c_tracker, "tracker [FILE.song]", "step editor for songs: 4 channels, one row per 1/16"},
-    {"xfer", c_xfer, "xfer [wifi]", "copy files to/from a PC over USB, or Wi-Fi (tools/calcxfer.py)"},
     {"wifi", c_wifi, "wifi [scan|join NAME [PASS]|auto|saved|forget NAME|off]", "Wi-Fi status and networks (Pico 2 W)"},
     {"net", c_net, "net [set KEY VALUE|reload|defaults]", "wireless settings in /bin/wireless/net.cfg"},
-    {"ping", c_ping, "ping HOST [-c N]", "check that a host answers"},
     {"wget", c_wget, "wget URL|gh:USER/REPO/PATH [FILE|-] [-q] [--limit KB/s]", "download a file over HTTP or HTTPS"},
-    {"httpd", c_httpd, "httpd [PORT]", "web file manager and web IDE, PIN protected"},
     {"date", c_date, "date [sync|set DATE TIME|zone H [us|eu]|utc]", "the date and time (set from the network)"},
     {"pkg", c_pkg, "pkg list|search|info|install|remove|update|upgrade", "install programs from the package repository"},
     {"update", c_update, "update [check] [-y] | update file X.bin", "download and install new CalcIDE firmware"},
-    {"gpio", c_gpio, "gpio PIN [in|out|up|down|0|1]", "read or set a free GPIO pin"},
-    {"selftest", c_selftest, "selftest [quick] [flash]", "check memory, SD, flash, compiler, sensors, screen, keys, sound"},
     {"alias", c_alias, "alias [NAME=CMD]", "list or define aliases (saved)"},
     {"unalias", c_unalias, "unalias NAME", "remove an alias"},
-    {"settings", c_settings, "settings [PAGE]", "the settings app: display, editor, sound, Wi-Fi, clock..."},
     {"screenshot", c_screenshot, "screenshot", "save the screen in /files/screenshots (or press Ctrl+F2)"},
-    {"encrypt", c_encrypt, "encrypt FILE [-b 128|256|512]", "lock a file with a password: FILE.enc (ChaCha20)"},
-    {"decrypt", c_encrypt, "decrypt FILE.enc [-o OUT] [-c]", "unlock a file made by encrypt (-c shows it)"},
-    {"fmt", c_fmt, "fmt [-c] FILE.c...", "tidy the indentation and spacing of C files"},
-    {"fm", c_fm, "fm [DIR] [DIR]", "two-pane file manager: copy, move, delete, rename, edit, run"},
-    {"share", c_share, "share receive | share FILE [HOST]", "send a file to another PicoCalc on the same Wi-Fi"},
-    {"make", c_make, "make [run|clean|new DIR]", "build the program listed in project.txt (several .c files)"},
-    {"top", c_top, "top", "the task manager: CPU, memory, SD, battery, tasks and cron jobs"},
     {"cron", c_cron, "cron [list|edit|add|remove|run]", "scheduled commands: every 30m CMD, at 07:30 CMD; cron edit opens the editor"},
     {"setting", c_setting, "setting PKG KEY [VALUE]", "read or change a package's setting (for scripts)"},
     {"lock", c_lock, "lock", "lock the PicoCalc until the PIN is typed (set it in settings system)"},
@@ -1879,15 +1315,11 @@ static const Cmd cmds[] = {
     {"sort", c_sort, "sort [-r] [-n] [-f] [-u] [FILE]", "sort lines (reverse, numbers, any case, unique)"},
     {"sh", c_sh, "sh SCRIPT [ARGS]", "run a script (or type its name: NAME.sh here or in /bin)"},
     {"touch", c_touch, "touch FILE", "create an empty file"},
-    {"hex", c_hex, "hex FILE", "hex dump of a file"},
     {"edit", c_edit, "edit [FILE...]", "open the editor (several files open as tabs)"},
     {"ed", c_edit, "ed [FILE...]", "same as edit"},
     {"cc", c_cc, "cc FILE.c [-o OUT] [-v]", "compile C to bytecode (.cbc)"},
     {"run", c_run, "run PROG [ARGS]", "run a .cbc (compiles a .c first)"},
     {"debug", c_debug_cmd, "debug PROG.c [ARGS]", "run a program a line at a time: step, breakpoints, variables"},
-    {"c", c_repl, "c", "a C prompt: type C, it runs at once (.help)"},
-    {"learn", c_learn, "learn [N|next|check|hint]", "a C tutorial with exercises the IDE checks"},
-    {"install", c_install, "install [-f]", "write examples and compiler source to the SD card"},
     {"pf", c_pf, "pf set|store|get|view|list|dump|free|wipe|format|tree|run", "the flash page file (768 KB)"},
     {0, 0, 0, 0}
 };
@@ -1984,6 +1416,15 @@ static int dispatch(char *line, int depth)
             if (vfs_stat(p, &isdir, 0) && !isdir) return run_program(p, argc, argv);
         }
     }
+    {   /* an installed package's command */
+        char pp[VFS_PATH];
+        int isdir = 0;
+        if (vfs_mounted() && pkg_command(argv[0], pp) && vfs_stat(pp, &isdir, 0)) {
+            size_t l = strlen(pp);
+            if (l > 3 && !strcasecmp(pp + l - 3, ".sh")) return script_run(pp, argc, argv);
+            return run_program(pp, argc, argv);
+        }
+    }
     {   /* a script: NAME.sh here or in /bin */
         char sp[VFS_PATH];
         if (script_find(argv[0], sp)) return script_run(sp, argc, argv);
@@ -1993,6 +1434,49 @@ static int dispatch(char *line, int depth)
 }
 
 int shell_dispatch(char *line) { return dispatch(line, 0); }
+
+/* system() from a program: built-in commands only; nothing that compiles
+ * or runs another program while this one holds the memory */
+int shell_exec_builtin(const char *line)
+{
+    static const char *const no[] = {"cc", "run", "debug", "edit", "ed", "sh", "pkg", "update", 0};
+    char w[32];
+    int i, n = 0;
+    while (*line == ' ') line++;
+    while (line[n] && line[n] != ' ' && n < 31) { w[n] = line[n]; n++; }
+    w[n] = 0;
+    for (i = 0; no[i]; i++) if (!strcasecmp(w, no[i])) goto refuse;
+    for (i = 0; cmds[i].name; i++)
+        if (!strcasecmp(cmds[i].name, w)) return shell_exec(line);
+refuse:
+    color_msg(9, "system: '%s' cannot run from a program (use exec_after)\n", w);
+    return 1;
+}
+
+/* package commands: /bin/pkg/commands.txt, "NAME PATH" lines written by pkg */
+static char *pkgcmds;
+void shell_pkg_commands_changed(void) { free(pkgcmds); pkgcmds = 0; }
+
+static int pkg_command(const char *name, char *path)
+{
+    const char *p;
+    size_t l = strlen(name);
+    if (!pkgcmds && !(pkgcmds = vfs_load(PKG_CMDS, 0, 0))) pkgcmds = strdup("");
+    for (p = pkgcmds; p && *p; ) {
+        const char *e = strchr(p, '\n');
+        if (!strncasecmp(p, name, l) && p[l] == ' ') {
+            const char *v = p + l + 1;
+            int n = e ? (int)(e - v) : (int)strlen(v);
+            while (n > 0 && (v[n - 1] == '\r' || v[n - 1] == ' ')) n--;
+            if (n >= VFS_PATH) return 0;
+            memcpy(path, v, (size_t)n);
+            path[n] = 0;
+            return 1;
+        }
+        p = e ? e + 1 : 0;
+    }
+    return 0;
+}
 
 int shell_exec(const char *line)
 {
@@ -2154,6 +1638,13 @@ void shell_main(void)
     char line[200], prompt[96];
     for (;;) {
         int n;
+        if (shell_next[0]) {            /* exec_after(): run it before the next prompt */
+            snprintf(line, sizeof line, "%s", shell_next);
+            shell_next[0] = 0;
+            shell_exec(line);
+            con_flush();
+            continue;
+        }
         make_prompt(prompt, sizeof prompt);
         con_set_fg(14);
         con_puts(prompt);

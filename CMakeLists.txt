@@ -18,50 +18,23 @@ pico_sdk_init()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-# Examples and the compiler's own source go into flash for 'install'.
-file(GLOB EXAMPLES ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.c)
-set(EMBED_ARGS)
-foreach(f ${EXAMPLES})
-    get_filename_component(n ${f} NAME)
-    list(APPEND EMBED_ARGS /calcide/examples/${n}=${f})
-endforeach()
-file(GLOB SONGS ${CMAKE_CURRENT_SOURCE_DIR}/songs/*.song)
-foreach(f ${SONGS})
-    get_filename_component(n ${f} NAME)
-    list(APPEND EMBED_ARGS /calcide/songs/${n}=${f})
-endforeach()
-foreach(n cc.c ops.h prelude.h)
-    list(APPEND EMBED_ARGS /calcide/cc/${n}=${CMAKE_CURRENT_SOURCE_DIR}/cc/${n})
-endforeach()
-list(APPEND EMBED_ARGS /calcide/wireless/httpd.html=${CMAKE_CURRENT_SOURCE_DIR}/wireless/httpd.html
-                       /bin/wireless/certs.pem=${CMAKE_CURRENT_SOURCE_DIR}/wireless/certs.pem)
+# Only the CA certificates live in flash; examples, songs and the
+# compiler's source are packages (examples, songs, ccsrc).
+set(EMBED_ARGS /bin/wireless/certs.pem=${CMAKE_CURRENT_SOURCE_DIR}/wireless/certs.pem)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/embedded.c
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.py
             ${CMAKE_CURRENT_BINARY_DIR}/embedded.c ${EMBED_ARGS}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.py ${EXAMPLES} ${SONGS}
-            ${CMAKE_CURRENT_SOURCE_DIR}/cc/cc.c ${CMAKE_CURRENT_SOURCE_DIR}/cc/ops.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/cc/prelude.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/wireless/httpd.html ${CMAKE_CURRENT_SOURCE_DIR}/wireless/certs.pem
-    COMMENT "Embedding examples and compiler source")
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.py ${CMAKE_CURRENT_SOURCE_DIR}/wireless/certs.pem
+    COMMENT "Embedding the CA certificates")
 
 add_executable(calcide
     src/main.c
     src/shell.c
     src/script.c
-    src/settings.c
+    src/lock.c
     src/cron.c
-    src/top.c
-    src/make.c
-    src/share.c
-    src/fm.c
-    src/fmt.c
-    src/repl.c
-    src/learn.c
-    src/crypt.c
     src/editor.c
-    src/tracker.c
-    src/xfer.c
     src/console.c
     src/lineedit.c
     src/config.c
@@ -72,14 +45,12 @@ add_executable(calcide
     src/codecache.c
     src/splash.c
     src/sound.c
-    src/selftest.c
     src/ccport.c
     src/net_common.c
     src/netcfg.c
     src/netcmds.c
     src/netvm.c
     src/http.c
-    src/httpd.c
     src/tls.c
     src/wallclock.c
     src/sntp.c

@@ -10,6 +10,9 @@
 #include "vm.h"
 #include "cc.h"
 
+/* no shell here: system() from a program does nothing */
+int shell_exec_builtin(const char *line) { (void)line; return 1; }
+
 int main(int argc, char **argv)
 {
     int rc;

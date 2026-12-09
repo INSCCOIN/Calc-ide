@@ -17,7 +17,6 @@
  * division by zero, bad free, invalid instruction, user break (Ctrl+C).
  */
 #include "vm.h"
-#include "crypt.h"
 #include "net.h"
 #include "netvm.h"
 #include "wallclock.h"
@@ -30,6 +29,8 @@
 #include "codecache.h"
 #include "lineedit.h"
 #include "sound.h"
+#include "shell.h"
+#include "netcfg.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -864,8 +865,9 @@ enum {
     SYS_NETCLOSE, SYS_NETLISTEN, SYS_NETACCEPT, SYS_UDPOPEN, SYS_UDPSEND, SYS_UDPRECV, SYS_PING, SYS_NETIP,
     SYS_HTTPGET, SYS_HTTPGETSTR, SYS_NETERROR,
     SYS_DATENOW = 222, SYS_DATESTR,
-    SYS_ENCBUF, SYS_DECBUF, SYS_GETPASS, SYS_SECRETPUT, SYS_SECRETGET, SYS_SHA256,
+    SYS_GETPASS = 226,
     SYS_BLIT = 230, SYS_BLIT8, SYS_KEYDOWN, SYS_WIFISCAN, SYS_WIFIINFO, SYS_DNS,
+    SYS_SYSTEM, SYS_EXECAFTER, SYS_CONFKEY, SYS_USBREAD, SYS_USBWRITE, SYS_LISTDIR, SYS_STATPATH,
     SYS_COUNT
 };
 
@@ -901,6 +903,26 @@ static int va_cells(VM *vm, uint32_t ap, int32_t *out, int max)
 
 #define ARGD(i) u2d(((uint64_t)(uint32_t)a[(i) + 1] << 32) | (uint32_t)a[i])
 #define RETD(x) return (int64_t)d2u(x)
+
+char vm_after[200];
+int vm_usb_old = -1;         /* console mirroring before a program took the USB port */        /* exec_after: run when the program ends */
+
+static int vm_listdir(const char *path, char *out, int cap)
+{
+    void *d = vfs_opendir(path);
+    vdirent e;
+    int n = 0, len = 0;
+    if (!d) return -1;
+    out[0] = 0;
+    while (vfs_readdir(d, &e)) {
+        int w = snprintf(out + len, (size_t)(cap - len), "%c %lu %s\n", e.isdir ? 'D' : 'F', (unsigned long)e.size, e.name);
+        if (w < 0 || len + w >= cap) break;
+        len += w;
+        n++;
+    }
+    vfs_closedir(d);
+    return n;
+}
 
 static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
 {
@@ -1441,23 +1463,72 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
         return 1;
     }
     case SYS_DATESTR: wc_format((char *)vptr(vm, a[0], 20), 20, wc_now()); return wc_valid();
-    case SYS_ENCBUF:            /* encrypt_buf(in, n, out, cap, pass, bits) */
-        if (a[1] < 0 || a[3] < 0) return -1;
-        return crypt_seal(vstr(vm, a[4]), a[5], vptr(vm, a[0], (uint32_t)a[1]), a[1], vptr(vm, a[2], (uint32_t)a[3]), a[3]);
-    case SYS_DECBUF:            /* decrypt_buf(in, n, out, cap, pass) */
-        if (a[1] < 0 || a[3] < 0) return -1;
-        return crypt_open(vstr(vm, a[4]), vptr(vm, a[0], (uint32_t)a[1]), a[1], vptr(vm, a[2], (uint32_t)a[3]), a[3]);
-    case SYS_GETPASS:           /* getpass(prompt, buf, max) */
+    case SYS_GETPASS: {         /* getpass(prompt, buf, max): a line shown as stars */
+        char *b;
+        int n = 0, k;
         if (a[2] <= 0) return -1;
-        return crypt_getpass(vstr(vm, a[0]), (char *)vptr(vm, a[1], (uint32_t)a[2]), a[2]);
-    case SYS_SECRETPUT: crypt_secret_put(vstr(vm, a[0]), a[1]); return 0;
-    case SYS_SECRETGET:
-        if (a[1] <= 0) return 0;
-        return crypt_secret_get((char *)vptr(vm, a[0], (uint32_t)a[1]), a[1]);
-    case SYS_SHA256:
-        if (a[1] < 0) return -1;
-        crypt_sha256(vptr(vm, a[0], (uint32_t)a[1]), a[1], (unsigned char *)vptr(vm, a[2], 32));
+        b = (char *)vptr(vm, a[1], (uint32_t)a[2]);
+        con_puts(vstr(vm, a[0]));
+        con_flush();
+        for (;;) {
+            k = con_getkey();
+            if (k == '\n' || k == '\r') break;
+            if (conf_is_break(k)) { con_puts("\n"); vm_fail(vm, "break"); }
+            if ((k == '\b' || k == 127) && n) { n--; con_puts("\b \b"); }
+            else if (k >= 32 && k < 127 && n < a[2] - 1) { b[n++] = (char)k; con_putc('*'); }
+            con_flush();
+        }
+        b[n] = 0;
+        con_puts("\n");
+        return n;
+    }
+    case SYS_SYSTEM:            /* system(cmd): a shell command; not cc, run or programs */
+        if (!a[0]) return 1;
+        return shell_exec_builtin(vstr(vm, a[0]));
+    case SYS_EXECAFTER:         /* exec_after(cmd): run cmd when the program has ended */
+        snprintf(vm_after, sizeof vm_after, "%s", a[0] ? vstr(vm, a[0]) : "");
         return 0;
+    case SYS_CONFKEY:           /* conf_key(i, buf, max) */
+        if (a[2] <= 0) return 0;
+        if (a[0] >= 1000) return netcfg_key(a[0] - 1000, (char *)vptr(vm, a[1], (uint32_t)a[2]), a[2]);
+        return conf_key(a[0], (char *)vptr(vm, a[1], (uint32_t)a[2]), a[2]);
+    case SYS_USBREAD: {         /* usb_read(buf, max, ms): raw bytes from the USB serial port */
+        uint8_t *b;
+        int n = 0, c;
+        uint32_t t0 = hal_millis();
+        if (vm_usb_old < 0) vm_usb_old = con_mirror(0);
+        if (a[1] <= 0) return 0;
+        b = (uint8_t *)vptr(vm, a[0], (uint32_t)a[1]);
+        while (n < a[1]) {
+            c = hal_usb_getc(0);
+            if (c < 0) {
+                if (n || hal_millis() - t0 >= (uint32_t)a[2]) break;
+                if (con_poll_break()) vm_fail(vm, "break");
+                hal_sleep_ms(1);
+                continue;
+            }
+            b[n++] = (uint8_t)c;
+        }
+        return n;
+    }
+    case SYS_USBWRITE:          /* usb_write(buf, n) */
+        if (vm_usb_old < 0) vm_usb_old = con_mirror(0);
+        if (a[1] <= 0) return 0;
+        hal_usb_write(vptr(vm, a[0], (uint32_t)a[1]), a[1]);
+        return a[1];
+    case SYS_LISTDIR: {         /* listdir(path, buf, max): "D|F SIZE NAME" lines; the count, or -1 */
+        char p[VFS_PATH];
+        if (a[2] <= 0 || !vfs_resolve(vstr(vm, a[0]), p)) return -1;
+        return vm_listdir(p, (char *)vptr(vm, a[1], (uint32_t)a[2]), a[2]);
+    }
+    case SYS_STATPATH: {        /* stat_path(path, int info[2]): 1 if it exists; info = is dir, size */
+        char p[VFS_PATH];
+        int isdir = 0;
+        uint32_t sz = 0;
+        if (!vfs_resolve(vstr(vm, a[0]), p) || !vfs_stat(p, &isdir, &sz)) return 0;
+        if (a[1]) { SW(vm, (uint32_t)a[1], (uint32_t)isdir); SW(vm, (uint32_t)a[1] + 4, sz); }
+        return 1;
+    }
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;
     case SYS_REFRESH: con_flush(); return 0;

@@ -75,6 +75,7 @@ int  conf_load(void);           /* 1 if the file was read */
 int  conf_save(void);
 int  conf_set(const char *key, const char *val);   /* 0 if unknown key */
 int  conf_get(const char *key, char *out, int cap); /* 0 if unknown key */
+int  conf_key(int i, char *out, int cap);  /* the i-th setting, for the settings package */
 void conf_print(void);
 int  conf_color(const char *name);                 /* name or number, -1 if bad */
 const char *conf_color_name(int c);

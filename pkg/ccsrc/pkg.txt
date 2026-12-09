@@ -1,0 +1,2 @@
+version: 1.0
+desc: the compiler's own source, to compile the compiler on the PicoCalc (self-hosting)

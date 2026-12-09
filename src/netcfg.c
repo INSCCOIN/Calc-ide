@@ -87,6 +87,17 @@ int netcfg_set(const char *key, const char *val)
     return 0;
 }
 
+/* the i-th wireless setting as "KEY<TAB>VALUE<TAB>net<TAB>HELP"; 0 past the end */
+int netcfg_key(int i, char *out, int cap)
+{
+    char v[100];
+    if (i < 0 || i >= NKEYS) return 0;
+    if (!strcmp(keys[i].key, "httpd_port") || !strcmp(keys[i].key, "share_port") || !strcmp(keys[i].key, "httpd_pin")) v[0] = 0;
+    netcfg_get(keys[i].key, v, sizeof v);
+    snprintf(out, (size_t)cap, "%s\t%s\tnet\t%s", keys[i].key, v, keys[i].help);
+    return 1;
+}
+
 int netcfg_get(const char *key, char *out, int cap)
 {
     int i;

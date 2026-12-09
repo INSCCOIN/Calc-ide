@@ -1,0 +1,3 @@
+version: 1.0
+desc: everything 0.66 had built in: settings, fm, top, fmt, c, xfer, play, songs, theme, examples
+needs: settings fm top fmt c xfer play songs theme examples

@@ -4,9 +4,7 @@
 void netcmds_init(void);        /* at boot, after the SD card is mounted */
 int  c_wifi(int argc, char **argv);
 int  c_net(int argc, char **argv);
-int  c_ping(int argc, char **argv);
 int  c_wget(int argc, char **argv);
-int  c_httpd(int argc, char **argv);
 int  c_date(int argc, char **argv);
 int  c_pkg(int argc, char **argv);
 int  c_update(int argc, char **argv);

@@ -44,6 +44,7 @@ void netcfg_apply(void);                /* time zone etc. after a change */
 int  netcfg_save(void);
 int  netcfg_set(const char *key, const char *val);  /* 0 if unknown */
 int  netcfg_get(const char *key, char *out, int cap);  /* 0 if unknown */
+int  netcfg_key(int i, char *out, int cap);       /* the settings package: i-th key */
 void netcfg_print(void);
 void netcfg_install_certs(void);        /* certs.pem from flash if missing */
 extern void (*netcfg_certs_hook)(void);
