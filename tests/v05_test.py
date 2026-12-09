@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """0.5 on the PC build: the network clock (date, NTP), the package manager
-(pkg), firmware update (update) and the web IDE (httpd /api/compile, run,
-out, key, stop). Everything runs against local servers on 127.0.0.1."""
+(pkg) and firmware update (update). Everything runs against local servers on 127.0.0.1."""
 import hashlib
 import json
 import os
@@ -118,32 +117,32 @@ def test_pkg(work):
     sd = os.path.join(work, "sd-pkg")
     os.makedirs(sd)
     base = f"http://127.0.0.1:{port}/pkg"
-    out = run(sd, f"net set pkg_repo {base}\npkg update\npkg list\npkg info hello\n")
-    check("pkg update", "3 packages" in out, out)
+    out = run(sd, f"net set pkg_repo {base}\npkg refresh\npkg list\npkg info hello\n")
+    check("pkg refresh", "3 packages" in out, out)
     check("pkg list", "hello" in out and "libdata" in out and "evil" not in out, out)
     check("pkg info", "needs: libdata" in out and "not installed" in out, out)
     out = run(sd, "pkg install hello\nhello\npkg installed\n")
     check("pkg install (with needs)", "hello needs libdata" in out and "type 'hello' to run it" in out, out)
     check("pkg: runs by name", "hello pkg v1" in out, out)
-    check("pkg: files in place", open(os.path.join(sd, "pkg", "libdata", "sub", "more.txt")).read() == "x\n")
-    check("pkg installed list", "* hello" in out and "* libdata" in out and "2 packages," in out and (" KB" in out or " B " in out), out)
+    check("pkg: files in place", open(os.path.join(sd, "bin", "pkg", "libdata", "sub", "more.txt")).read() == "x\n")
+    check("pkg installed list", "* hello" in out and "* libdata" in out and "2 installed," in out and (" KB" in out or " B " in out), out)
     out = run(sd, "pkg install sneaky\n")
-    check("pkg: unsafe names dropped", os.path.exists(os.path.join(sd, "pkg", "sneaky", "ok.txt")) and
+    check("pkg: unsafe names dropped", os.path.exists(os.path.join(sd, "bin", "pkg", "sneaky", "ok.txt")) and
           not os.path.exists(os.path.join(sd, "x")), out)
     open(os.path.join(repo, "index.txt"), "w").write(index("1.1"))
-    out = run(sd, "pkg update\npkg upgrade\nhello\n")
+    out = run(sd, "pkg update\nhello\n")
     check("pkg update shows upgrades", "hello 1.0 -> 1.1" in out, out)
     check("pkg upgrade", "installing hello 1.1" in out and "hello pkg v2" in out, out)
     out = run(sd, "pkg remove hello\nn\npkg installed\n")
     check("pkg remove asks, n keeps it", "Remove hello 1.1 (" in out and "[y/N]" in out and "kept hello" in out and
-          os.path.exists(os.path.join(sd, "pkg", "hello")), out)
+          os.path.exists(os.path.join(sd, "bin", "pkg", "hello")), out)
     out = run(sd, "pkg remove libdata\nn\n")
     check("pkg remove: notes what needs it", "note: hello needs libdata" in out, out)
     out = run(sd, "pkg remove hello\ny\nhello\npkg installed\n")
     check("pkg remove asks, y removes", "removed hello" in out and "unknown command: hello" in out, out)
     out = run(sd, "pkg install hello\npkg remove -y hello\nhello\npkg installed\n")
     check("pkg remove", "removed hello" in out and "unknown command: hello" in out and
-          not os.path.exists(os.path.join(sd, "pkg", "hello")), out)
+          not os.path.exists(os.path.join(sd, "bin", "pkg", "hello")), out)
     out = run(sd, "pkg install nosuch\n")
     check("pkg: unknown package", "no package called nosuch" in out, out)
     out = run(sd, "pkg search bana\npkg search data\n")
@@ -212,83 +211,12 @@ def test_update(work):
 
 # ---- web IDE ----------------------------------------------------------------
 
-def test_web_ide(work):
-    sd = os.path.join(work, "sd-ide")
-    os.makedirs(sd)
-    port = free_port()
-    p, pin = start_server(sd, f"httpd {port}")
-    base = f"http://127.0.0.1:{port}"
-
-    def call(method, path, body=None):
-        req = urllib.request.Request(base + path, data=body, method=method, headers={"X-PIN": pin or ""})
-        try:
-            with urllib.request.urlopen(req, timeout=10) as r:
-                return r.status, r.read().decode()
-        except urllib.error.HTTPError as e:
-            return e.code, e.read().decode()
-
-    def q(path):
-        return "?p=" + urllib.parse.quote(path)
-
-    def wait_run(n, limit=20):
-        since, text, last = 0, "", None
-        end = time.time() + limit
-        while time.time() < end:
-            st, body = call("GET", f"/api/out?since={since}")
-            last = json.loads(body)
-            if last["run"] >= n:
-                text += last["text"]
-                since = last["next"]
-                if not last["running"] and not last["more"]:
-                    return text, last
-            time.sleep(0.1)
-        return text, last
-
-    try:
-        check("web IDE: page", "runProg" in call("GET", "/")[1])
-        good = '#include <stdio.h>\nint main(void){char s[40];printf("name? ");fgets(s,40,stdin);printf("hi %s",s);return 3;}\n'
-        call("PUT", "/api/put" + q("/hi.c"), good.encode())
-        st, body = call("POST", "/api/compile" + q("/hi.c"))
-        r = json.loads(body)
-        check("web IDE: compile ok", st == 200 and r["ok"] == 1 and "ok, " in r["out"], body)
-        bad = '#include <stdio.h>\nint main(void)\n{\n    int x = ;\n    return 0;\n}\n'
-        call("PUT", "/api/put" + q("/bad.c"), bad.encode())
-        r = json.loads(call("POST", "/api/compile" + q("/bad.c"))[1])
-        check("web IDE: compile error and line", r["ok"] == 0 and r["line"] == 4 and "error" in r["out"], r)
-        st, n = call("POST", "/api/run" + q("/hi.c"))
-        check("web IDE: run started", st == 200 and n.strip().isdigit(), n)
-        time.sleep(0.5)
-        st, body = call("GET", "/api/ls" + q("/"))
-        check("web IDE: busy while running", st == 503, (st, body))
-        call("POST", "/api/key?t=" + urllib.parse.quote("Ada\n"))
-        text, last = wait_run(int(n))
-        check("web IDE: output and input", "name? " in text and "hi Ada" in text and last["rc"] == 3, (text, last))
-        loop = '#include <stdio.h>\nint main(void){int i=0;for(;;){if(i++%100000==0)printf(".");}return 0;}\n'
-        call("PUT", "/api/put" + q("/loop.c"), loop.encode())
-        st, n = call("POST", "/api/run" + q("/loop.c"))
-        time.sleep(1.0)
-        st, body = call("GET", "/api/out?since=0")
-        check("web IDE: running", json.loads(body)["running"] == 1, body)
-        call("POST", "/api/stop")
-        text, last = wait_run(int(n))
-        check("web IDE: stop", last and last["running"] == 0 and "break" in text, (text[-200:], last))
-        st, n = call("POST", "/api/run" + q("/bad.c"))
-        text, last = wait_run(int(n))
-        check("web IDE: run with a compile error", last["rc"] == -1 and "error" in text, (text, last))
-        st, body = call("GET", "/api/ls" + q("/"))
-        check("web IDE: idle again", st == 200, (st, body))
-    finally:
-        p.kill()
-        p.wait()
-
-
 def main():
     work = tempfile.mkdtemp(prefix="calcide-05-")
     try:
         test_clock(work)
         test_pkg(work)
         test_update(work)
-        test_web_ide(work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(f"{len(fails)} failed")

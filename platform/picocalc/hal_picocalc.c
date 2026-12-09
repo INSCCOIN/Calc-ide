@@ -567,7 +567,11 @@ const char *hal_fw_variant(void)
 #define FW_CHIP "rp2350"
 #endif
 #else
+#ifdef CALCIDE_WIFI
+#define FW_CHIP "rp2040w"
+#else
 #define FW_CHIP "rp2040"
+#endif
 #endif
 #ifdef CALCIDE_SDBOOT
     return FW_CHIP "-sdboot";

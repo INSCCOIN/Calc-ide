@@ -5,6 +5,7 @@
 #   cmake -B build-pico2 -DPICO_BOARD=pico2       (RP2350: Pico 2 / Pico 2 W)
 #   cmake -B build-pico  -DPICO_BOARD=pico        (RP2040: Pico / Pico W)
 #   cmake -B build-pico2w -DPICO_BOARD=pico2_w    (RP2350 + Wi-Fi: Pico 2 W)
+#   cmake -B build-picow  -DPICO_BOARD=pico_w     (RP2040 + Wi-Fi: Pico W)
 #   cmake --build build-pico2 -j
 #
 cmake_minimum_required(VERSION 3.13)
@@ -117,8 +118,8 @@ if (CALCIDE_SDBOOT)
     target_compile_definitions(calcide PRIVATE CALCIDE_SDBOOT=1)
 endif()
 
-# Wi-Fi: only the Pico 2 W (RP2350). Other boards get stubs that say so.
-if (PICO_BOARD STREQUAL "pico2_w")
+# Wi-Fi: the Pico 2 W and the Pico W. Other boards get stubs that say so.
+if (PICO_BOARD STREQUAL "pico2_w" OR PICO_BOARD STREQUAL "pico_w")
     target_sources(calcide PRIVATE platform/picocalc/net_cyw43.c)
     target_include_directories(calcide PRIVATE platform/net)
     # The radio's PIO SPI clock is clk_sys / (2 * divider). CalcIDE runs from
@@ -141,6 +142,6 @@ endif()
 pico_enable_stdio_usb(calcide 1)
 pico_enable_stdio_uart(calcide 0)
 pico_set_program_name(calcide "CalcIDE")
-pico_set_program_version(calcide "0.66")
+pico_set_program_version(calcide "1.0")
 pico_set_program_description(calcide "On-device C IDE for the ClockworkPi PicoCalc")
 pico_add_extra_outputs(calcide)

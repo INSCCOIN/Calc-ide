@@ -1,11 +1,11 @@
 /* xfer - USB file transfer, the PicoCalc side of tools/calcxfer.py.
  * Protocol: one command per line - HELLO, LS dir, GET path, PUT path size,
- * MKDIR path, RM path, BYE. Data blocks are 512 bytes, checked with CRC32. */
+ * MKDIR path, RM path, BYE. Data blocks are 1024 bytes, checked with CRC32. */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
-#define BLOCK 512
+#define BLOCK 1024
 char buf[BLOCK];
 char lsbuf[4096];
 char in[256];
@@ -124,8 +124,8 @@ int main(void)
         else if (!strcmp(line, "LS")) do_ls(arg);
         else if (!strcmp(line, "GET")) do_get(arg);
         else if (!strcmp(line, "PUT")) do_put(arg);
-        else if (!strcmp(line, "MKDIR")) say(arg && mkdir(arg) ? "OK\n" : "ERR cannot make directory\n");
-        else if (!strcmp(line, "RM")) say(arg && remove(arg) ? "OK\n" : "ERR cannot remove\n");
+        else if (!strcmp(line, "MKDIR")) say(arg && !mkdir(arg) ? "OK\n" : "ERR cannot make directory\n");
+        else if (!strcmp(line, "RM")) say(arg && !remove(arg) ? "OK\n" : "ERR cannot remove\n");
         else if (!strcmp(line, "BYE")) { say("OK\n"); break; }
         else if (line[0]) say("ERR unknown command\n");
     }

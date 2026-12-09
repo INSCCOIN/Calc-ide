@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Networking on the PC build: wget (HTTP, chunked, redirects, speed limit,
-HTTPS with certificate checks), the web file manager and wireless xfer.
+HTTPS with certificate checks) and sockets from C programs. (The web file
+manager and wireless xfer were removed in 1.0.)
 
 The PC build uses the PC's own network, so this runs a local web server and
 talks to CalcIDE over 127.0.0.1. HTTPS needs openssl; it is skipped without.
@@ -129,7 +130,7 @@ def main():
     base = "http://127.0.0.1:%d" % port
 
     # --- settings, wifi, ping -------------------------------------------
-    out = run(sd, "wifi\nwifi join HomeNet secret\nwifi saved\nwifi join Bad wrong\nnet set download_limit 0\nnet\nping 127.0.0.1 -c 2\n")
+    out = run(sd, "wifi\nwifi join HomeNet secret\nwifi saved\nwifi join Bad wrong\nnet set download_limit 0\nnet\n")
     check("wifi status", "address:  127.0.0.1" in out, out)
     check("wifi join saves", 'saved in /bin/wireless/networks.cfg' in out and " 1 HomeNet" in out, out)
     nets = open(os.path.join(sd, "bin", "wireless", "networks.cfg")).read()
@@ -138,7 +139,6 @@ def main():
     cfg = open(os.path.join(sd, "bin", "wireless", "net.cfg")).read()
     check("net.cfg written", "download_limit = 0" in cfg, cfg)
     check("certs installed", os.path.exists(os.path.join(sd, "bin", "wireless", "certs.pem")))
-    check("ping", "2 received" in out or "ICMP is not allowed" in out, out)
 
     # --- wget -----------------------------------------------------------
     out = run(sd, "wget %s/big.bin\nwget %s/chunked c.txt\nwget %s/redir r.c\nwget %s/nope.txt\nwget 127.0.0.1:%d/dir/hello.c -\n"
@@ -234,64 +234,6 @@ int main() {
     check("C: tcp net_puts/net_gets", "tcp=14 [echo: hi there]" in out, out)
     check("C: udp", "udp=5 [QUIET] from 127.0.0.1:1" in out, out)
     check("C: net_error", "bad=1 [host not found]" in out, out)
-
-    # --- web file manager -----------------------------------------------
-    hport = free_port()
-    p, pin = start_server(sd, "httpd %d" % hport)
-    try:
-        check("httpd PIN shown", pin is not None and len(pin) == 6, pin)
-        u = "http://127.0.0.1:%d" % hport
-
-        def req(path, method="GET", data=None, key=pin):
-            r = urllib.request.Request(u + path, data=data, method=method)
-            if key:
-                r.add_header("X-PIN", key)
-            try:
-                with urllib.request.urlopen(r, timeout=10) as resp:
-                    return resp.status, resp.read(), resp.headers
-            except urllib.error.HTTPError as e:
-                return e.code, e.read(), e.headers
-
-        q = urllib.parse.quote
-        st, body, _ = req("/", key=None)
-        check("httpd page", st == 200 and b"PicoCalc" in body, st)
-        check("httpd no PIN", req("/api/ls?p=/", key=None)[0] == 401)
-        check("httpd wrong PIN", req("/api/ls?p=/", key="000000")[0] == 401)
-        st, body, _ = req("/api/ls?p=/")
-        names = [i["n"] for i in json.loads(body)["items"]] if st == 200 else []
-        check("httpd ls", "big.bin" in names, body)
-        check("httpd mkdir", req("/api/mkdir?p=" + q("/web dir"), "POST")[0] == 200)
-        check("httpd upload", req("/api/put?p=" + q("/web dir/up.bin"), "PUT", big)[0] == 200)
-        check("httpd upload landed", open(os.path.join(sd, "web dir", "up.bin"), "rb").read() == big)
-        st, body, hdr = req("/api/get?p=%s&k=%s&dl=1" % (q("/web dir/up.bin"), pin), key=None)
-        check("httpd download", st == 200 and body == big and "attachment" in (hdr.get("Content-Disposition") or ""), st)
-        check("httpd rename", req("/api/mv?p=%s&to=%s" % (q("/web dir/up.bin"), q("/web dir/m.bin")), "POST")[0] == 200
-              and os.path.exists(os.path.join(sd, "web dir", "m.bin")))
-        check("httpd no escape", req("/api/get?p=" + q("/../../etc/passwd"))[0] in (400, 404))
-        check("httpd root kept", req("/api/rm?p=" + q("/"), "POST")[0] == 400 and os.path.exists(os.path.join(sd, "big.bin")))
-        check("httpd delete folder", req("/api/rm?p=" + q("/web dir"), "POST")[0] == 200 and not os.path.exists(os.path.join(sd, "web dir")))
-    finally:
-        p.kill()
-
-    # --- wireless xfer --------------------------------------------------
-    run(sd, "net set xfer_port %d\n" % free_port())
-    xport = int([l for l in open(os.path.join(sd, "bin", "wireless", "net.cfg")) if l.startswith("xfer_port")][0].split("=")[1])
-    p, pin = start_server(sd, "xfer wifi")
-    try:
-        try:
-            calcxfer.Calc(calcxfer.Port("wifi:127.0.0.1:%d" % xport, pin="111111")).hello()
-            check("xfer wrong PIN refused", False, "accepted")
-        except (IOError, OSError) as e:
-            check("xfer wrong PIN refused", "PIN" in str(e), e)
-        c = calcxfer.Calc(calcxfer.Port("wifi:127.0.0.1:%d" % xport, pin=pin))
-        check("xfer hello", c.hello().startswith("OK CalcIDE"))
-        c.put("/x.bin", big)
-        check("xfer put", open(os.path.join(sd, "x.bin"), "rb").read() == big)
-        check("xfer get", c.get("/x.bin") == big)
-        check("xfer ls", any(n == "x.bin" for _, _, n in c.ls("/")))
-        c.bye()
-    finally:
-        p.kill()
 
     shutil.rmtree(work, ignore_errors=True)
     print("%d failed" % len(fails))

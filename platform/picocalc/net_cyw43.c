@@ -18,7 +18,9 @@
 #include "console.h"
 #include "hardware/exception.h"
 #include "hardware/timer.h"
+#if PICO_RP2350
 #include "hardware/structs/m33_eppb.h"
+#endif
 #include "hardware/structs/io_bank0.h"
 #include <stdarg.h>
 #include "pico/rand.h"
@@ -688,6 +690,7 @@ static void clear_gpio_irqs(void) { clear_gpio_irqs_count(NULL); }
 
 /* ---- "where is it stuck" sampler (wifi diag only) ------------------ */
 
+#if PICO_RP2350
 /* A spare timer alarm routed to the NMI, which nothing can switch off
  * (not even code running with interrupts disabled). Every 3 s it prints
  * the code address that was running, so a freeze shows where it is. */
@@ -737,6 +740,10 @@ static void stuck_watch(int on)
     else timer0_hw->armed = 1u << stuck_alarm;          /* writing 1 disarms */
 }
 
+#else
+static void stuck_watch(int on) { (void)on; }   /* the RP2040 has no NMI mask for it */
+#endif
+
 /* ---- wifi diag ------------------------------------------------------ */
 
 void net_diag(void (*log)(const char *fmt, ...))
@@ -768,7 +775,7 @@ void net_diag(void (*log)(const char *fmt, ...))
         {
             int stale;
             uint32_t ints = 0;
-            for (i = 0; i < 6; i++) ints |= io_bank0_hw->proc0_irq_ctrl.ints[i];
+            for (i = 0; i < (int)count_of(io_bank0_hw->proc0_irq_ctrl.ints); i++) ints |= io_bank0_hw->proc0_irq_ctrl.ints[i];
             clear_gpio_irqs_count(&stale);
             log("GPIO irqs left on: %d (pending %08lx), now cleared; IO_IRQ_BANK0 handler %08lx", stale,
                 (unsigned long)ints, (unsigned long)(uintptr_t)irq_get_vtable_handler(IO_IRQ_BANK0));

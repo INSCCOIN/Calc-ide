@@ -1,6 +1,6 @@
 version
-install
-cd /calcide/examples
+pkg install examples
+cd /bin/pkg/examples
 run hello.c
 run primes.c
 run structs.c
@@ -19,7 +19,7 @@ pf run tools/hi
 run pf:tools/hi
 pf tree
 alias ll=ls -l
-ll /calcide
+ll /bin/pkg
 mkdir /tmpdir
 cp hello.c /tmpdir
 mv /tmpdir/hello.c /tmpdir/hi.c
@@ -27,10 +27,9 @@ ls /tmpdir
 rm -r /tmpdir
 ls /tmpdir
 bogus
-width 64
 set tabsize 2
 ----
-CalcIDE 0.66 - on-device C IDE for the PicoCalc
+CalcIDE 1.0 - on-device C IDE for the PicoCalc
 Hello from CalcIDE on the PicoCalc!
 1229 primes below 10000
 total      4.90
@@ -49,4 +48,3 @@ This program has run 2 time(s).
 hi.c
 ls: /tmpdir: not found
 unknown command: bogus
-64 x 32

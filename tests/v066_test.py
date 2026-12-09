@@ -178,10 +178,10 @@ def test_update(work):
 
     open(os.path.join(sd, "old.bin"), "wb").write(b"\0" * 5000 + b"CALCIDE-FW-ID:v=0.60;b=pc;" + b"\0" * 9000)
     open(os.path.join(sd, "plain.bin"), "wb").write(b"\0" * 3000)
-    open(os.path.join(sd, "same.bin"), "wb").write(b"\0" * 4090 + b"CALCIDE-FW-ID:v=0.66;b=pc;" + b"\0" * 100)
+    open(os.path.join(sd, "same.bin"), "wb").write(b"\0" * 4090 + b"CALCIDE-FW-ID:v=1.0;b=pc;" + b"\0" * 100)
     fwout = os.path.join(work, "fw-out.bin")
     out = env_run(sd, "update file old.bin -y\nn\nupdate file plain.bin\nn\nupdate file same.bin\nn\n", {})
-    check("update file: an older version asks first, even with -y", "0.60 is OLDER than this firmware (0.66)" in out
+    check("update file: an older version asks first, even with -y", "0.60 is OLDER than this firmware (1.0)" in out
           and "Go back to the older version?" in out and out.count("Not installed.") >= 2, out[-1500:])
     check("update file: no version tag asks first", "does not say its version" in out, out[-1500:])
     check("update file: the same version asks first", "That is the version you have." in out and "Install it again?" in out, out[-1500:])
@@ -191,7 +191,7 @@ def test_update(work):
     out = env_run(sd, "update file old.bin --older -y\n", {"CALCIDE_FW_OUT": fwout})
     check("update file --older -y: no questions", "firmware installed to" in out and "?" not in out.split("old.bin")[-1].split("[firmware")[0], out[-800:])
     out = run(sd, "version\n")
-    check("version: 0.66", "CalcIDE 0.66" in out, out[-300:])
+    check("version: 1.0", "CalcIDE 1.0" in out, out[-300:])
 
 
 def test_packages(work):
@@ -203,7 +203,7 @@ def test_packages(work):
     os.makedirs(sd)
     out = run(sd, "net set pkg_repo http://127.0.0.1:%d/pkg\npkg install game\npkg install wifitool\n" % port, timeout=120)
     check("pkg: game and wifitool install", os.path.exists(os.path.join(sd, "include", "game.h"))
-          and os.path.exists(os.path.join(sd, "bin", "game.cbc")) and os.path.exists(os.path.join(sd, "bin", "wifitool.cbc")), out[-800:])
+          and os.path.exists(os.path.join(sd, "bin", "pkg", "game", "game.cbc")) and os.path.exists(os.path.join(sd, "bin", "pkg", "wifitool", "wifitool.cbc")), out[-800:])
     fbp = os.path.join(work, "fb-game.raw")
     out = env_run(sd, "game --demo 45\n", {"CALCIDE_FB": fbp, "CALCIDE_EOF_WAIT": "6000"}, timeout=60)
     check("game: Starfall runs (demo)", "demo: 45 frames" in out, out[-500:])

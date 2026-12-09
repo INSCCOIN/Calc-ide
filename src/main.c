@@ -56,7 +56,12 @@ int calcide_main(void)
     clock_idle();                       /* cpu_mhz_idle, or cpu_mhz */
     if (!hal_safe_mode()) splash_show();
     lock_screen();                      /* lock PIN, even in safe mode */
-    if (fresh && vfs_mounted()) conf_save();   /* first boot: write the defaults */
+    if (vfs_mounted()) {                /* the folders packages use; on first boot the defaults too */
+        static const char *const dirs[] = {PKG_DIR, "/home", PKG_STAGE, "/include", 0};
+        int i, isdir;
+        if (fresh) conf_save();
+        for (i = 0; dirs[i]; i++) if (!vfs_stat(dirs[i], &isdir, 0)) vfs_mkdirs(dirs[i]);
+    }
     if (vfs_mounted() && g_conf.home[0]) {
         int isdir = 0;
         if (vfs_stat(g_conf.home, &isdir, 0) && isdir) snprintf(vfs_cwd, sizeof vfs_cwd, "%s", g_conf.home);
@@ -64,7 +69,8 @@ int calcide_main(void)
     banner();
     if (fresh && vfs_mounted()) {
         con_set_fg(11);
-        con_puts("First boot: created " CONF_PATH "\nRun 'install' to copy the examples.\n\n");
+        con_puts("First boot: created " CONF_PATH " and the folders.\n"
+                 "Packages: 'pkg list'. Everything 0.66 had: 'pkg install classic'.\n\n");
         con_default_color();
     }
     update_boot_ok();                   /* it got this far: the firmware works */

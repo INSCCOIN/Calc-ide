@@ -125,8 +125,8 @@ out:
 /* the logo screen                                                     */
 /* ------------------------------------------------------------------ */
 
-/* "CalcIDE" in a 3x5 block font */
-static const char *const big[7][5] = {
+/* "CalcIDE" and "1.0" in a 3x5 block font */
+static const char *const big[10][5] = {
     {"###", "#..", "#..", "#..", "###"},   /* C */
     {"...", ".##", "#.#", "#.#", ".##"},   /* a */
     {"#..", "#..", "#..", "#..", "##."},   /* l */
@@ -134,7 +134,16 @@ static const char *const big[7][5] = {
     {"###", ".#.", ".#.", ".#.", "###"},   /* I */
     {"##.", "#.#", "#.#", "#.#", "##."},   /* D */
     {"###", "#..", "##.", "#..", "###"},   /* E */
+    {".#.", "##.", ".#.", ".#.", "###"},   /* 1 */
+    {"...", "...", "...", "...", ".#."},   /* . */
+    {"###", "#.#", "#.#", "#.#", "###"},   /* 0 */
 };
+
+/* colours, ANSI order */
+#define BG      0
+#define BAND    6
+#define ACCENT  14
+#define DIM     8
 
 static void center(int y, const char *s, int a)
 {
@@ -142,56 +151,72 @@ static void center(int y, const char *s, int a)
     con_text_at((cols - n) / 2 < 0 ? 0 : (cols - n) / 2, y, s, a, cols);
 }
 
-static void draw_logo(void)
+static void glyphs(int x0, int y0, int from, int to, int fg)
 {
-    int cols = con_cols(), rows = con_rows(), x, y, l, r;
-    int bg = 4, a = ATTR(15, bg), dim = ATTR(7, bg), frame = ATTR(14, bg);   /* ANSI order: 4 = blue */
-    int lx = (cols - 27) / 2, ly = 6;
-    char s[64];
-    con_fill_rect(0, 0, cols, rows, ' ', a);
-    /* double-line frame */
-    con_put_at(0, 0, 0xC9, frame);
-    con_put_at(cols - 1, 0, 0xBB, frame);
-    con_put_at(0, rows - 1, 0xC8, frame);
-    con_put_at(cols - 1, rows - 1, 0xBC, frame);
-    for (x = 1; x < cols - 1; x++) { con_put_at(x, 0, 0xCD, frame); con_put_at(x, rows - 1, 0xCD, frame); }
-    for (y = 1; y < rows - 1; y++) { con_put_at(0, y, 0xBA, frame); con_put_at(cols - 1, y, 0xBA, frame); }
-    /* the name, with a shadow */
-    for (l = 0; l < 7; l++)
+    int l, r, x;
+    for (l = from; l < to; l++)
         for (r = 0; r < 5; r++)
             for (x = 0; x < 3; x++)
                 if (big[l][r][x] == '#') {
-                    con_put_at(lx + l * 4 + x + 1, ly + r + 1, 0xB1, ATTR(0, bg));
-                    con_put_at(lx + l * 4 + x, ly + r, 0xDB, ATTR(l < 4 ? 11 : 15, bg));
+                    con_put_at(x0 + (l - from) * 4 + x + 1, y0 + r + 1, 0xB0, ATTR(DIM, BG));
+                    con_put_at(x0 + (l - from) * 4 + x, y0 + r, 0xDB, ATTR(l < 4 ? ACCENT : fg, BG));
                 }
-    center(ly + 7, "Tiny-C IDE for the PicoCalc", a);
-    snprintf(s, sizeof s, "version %s", CALCIDE_VERSION);
-    center(ly + 9, s, dim);
+}
+
+/* installed packages: lines in /bin/pkg/installed.txt */
+static int pkg_count(void)
+{
+    char *t = vfs_load(PKG_DIR "/installed.txt", 0, 0), *p;
+    int n = 0;
+    if (!t) return 0;
+    for (p = t; *p; p++) if (*p == '\n') n++;
+    free(t);
+    return n;
+}
+
+static void draw_logo(void)
+{
+    int cols = con_cols(), rows = con_rows(), x;
+    int lx = (cols - 27) / 2, ly = 4, n;
+    char s[64];
+    con_fill_rect(0, 0, cols, rows, ' ', ATTR(7, BG));
+    /* bands top and bottom */
+    for (x = 0; x < cols; x++) {
+        con_put_at(x, 0, ' ', ATTR(0, BAND));
+        con_put_at(x, 1, 0xDF, ATTR(BAND, BG));
+        con_put_at(x, rows - 2, 0xDC, ATTR(BAND, BG));
+        con_put_at(x, rows - 1, ' ', ATTR(0, BAND));
+    }
+    con_text_at(1, 0, "CalcIDE", ATTR(0, BAND), cols);
+    snprintf(s, sizeof s, "v%s", CALCIDE_VERSION);
+    con_text_at(cols - 1 - (int)strlen(s), 0, s, ATTR(0, BAND), cols);
+    glyphs(lx, ly, 0, 7, 15);
+    glyphs((cols - 11) / 2, ly + 7, 7, 10, 11);
+    center(ly + 14, "Tiny-C for the PicoCalc", ATTR(15, BG));
+    center(ly + 15, "lean core  \xFA  fast VM  \xFA  packages", ATTR(7, BG));
     snprintf(s, sizeof s, "%s  %d MHz  %u KB free", hal_chip(), hal_cpu_khz() / 1000, (unsigned)(hal_ram_free() / 1024));
-    center(ly + 12, s, dim);
+    center(ly + 18, s, ATTR(7, BG));
     if (vfs_mounted()) {
         uint32_t t, f;
-        if (vfs_space(&t, &f)) snprintf(s, sizeof s, "SD card: %u MB free", (unsigned)(f / 1024));
-        else snprintf(s, sizeof s, "SD card ready");
+        n = pkg_count();
+        if (vfs_space(&t, &f)) snprintf(s, sizeof s, "SD %u MB free  \xFA  %d package%s", (unsigned)(f / 1024), n, n == 1 ? "" : "s");
+        else snprintf(s, sizeof s, "SD card ready  \xFA  %d package%s", n, n == 1 ? "" : "s");
     } else snprintf(s, sizeof s, "no SD card");
-    center(ly + 13, s, dim);
-    if (pf_available()) {
-        snprintf(s, sizeof s, "page file: %d KB free", pf_free_pages() * 4);
-        center(ly + 14, s, dim);
-    }
-    center(rows - 3, "any key to skip", ATTR(12, bg));
+    center(ly + 19, s, ATTR(7, BG));
+    con_text_at(1, rows - 1, "any key to skip", ATTR(0, BAND), cols);
 }
 
 /* a progress bar on the logo screen, 0..1000 */
 static void draw_bar(int permille, int secs_left)
 {
-    int cols = con_cols(), rows = con_rows(), w = cols - 12, x, filled = w * permille / 1000;
-    int y = rows - 6, x0 = 6;
+    int cols = con_cols(), rows = con_rows(), w = cols - 16, x, filled = w * permille / 1000;
+    int y = rows - 5, x0 = 8;
     char s[32];
     for (x = 0; x < w; x++)
-        con_put_at(x0 + x, y, x < filled ? 0xDB : 0xB0, ATTR(x < filled ? 10 : 12, 4));
-    snprintf(s, sizeof s, "  starting in %d s  ", secs_left);
-    center(y - 2, s, ATTR(15, 4));
+        con_put_at(x0 + x, y, x < filled ? 0xDB : 0xC4, ATTR(x < filled ? ACCENT : DIM, BG));
+    snprintf(s, sizeof s, "%d s", secs_left);
+    con_text_at(cols - 1 - 4, rows - 1, "    ", ATTR(0, BAND), cols);
+    con_text_at(cols - 1 - (int)strlen(s), rows - 1, s, ATTR(0, BAND), cols);
 }
 
 void splash_show(void)

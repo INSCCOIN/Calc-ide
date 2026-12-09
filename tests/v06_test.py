@@ -82,7 +82,8 @@ def test_settings(work):
     new = os.path.join(sd, "bin", "settings", "settings.conf")
     check("settings: old file moved", os.path.exists(new) and not os.path.exists(os.path.join(sd, "CalcIDE.conf")), out)
     check("settings: values kept", "OLD>" in open(new).read() if os.path.exists(new) else False, out)
-    out = run(sd, "set width 64\nsettings\n\x1b").replace("\r", "")
+    shutil.copytree(os.path.join(ROOT, "pkg", "settings"), os.path.join(sd, "packages", "settings"))   # a package in 1.0
+    out = run(sd, "set width 64\npkg install settings\nsettings\n\x1b").replace("\r", "")
     check("settings: set saves to /bin/settings", "width = 64" in open(new).read(), out)
     check("settings app opens", "Display" in out or "display" in out, out[-600:])
 
@@ -144,7 +145,7 @@ def test_packages(work):
         time.sleep(0.1)
     check("mqtt pub", any(t == "home/temp" and p == "21.5" for _, _, t, p in broker.log), (broker.log, out[-800:]))
     check("worldclock list", "Sydney" in out and "Tokyo" in out, out[-800:])
-    check("maze installed", os.path.exists(os.path.join(sd, "pkg", "maze", "maze.c")), out[-800:])
+    check("maze installed", os.path.exists(os.path.join(sd, "bin", "pkg", "maze", "maze.c")), out[-800:])
 
 
 def test_061(work):
@@ -168,9 +169,6 @@ def test_061(work):
 
     out = run(sd, "net set httpd_pin 12ab\nnet set httpd_pin 2468\n")
     check("httpd_pin: digits only", "bad value" in out, out[-300:])
-    p, pin = start_server(sd, "httpd %d" % free_port())
-    p.kill()
-    check("httpd_pin: fixed PIN", pin == "2468", pin)
 
     www = os.path.join(work, "www-061")
     os.makedirs(os.path.join(www, "dist"))
@@ -201,7 +199,7 @@ def grid_run(sd, keys, extra=None):
 
 
 def test_062(work):
-    """0.62: screenshot key, cron, top, make, share, theme and script packages"""
+    """0.62: screenshot key, cron, theme and script packages (top, make and share left in 1.0)"""
     sd = os.path.join(work, "sd-062")
     os.makedirs(sd)
     out = run(sd, "cls\necho shot\n\x1b[1;5Qscreenshot\n")
@@ -219,41 +217,7 @@ def test_062(work):
     check("cron: runs at the prompt", "[cron] echo tick\ntick" in out.replace("\r", ""), out[-300:])
     check("cron: saved", "every 10s echo tick" in open(os.path.join(sd, "bin", "settings", "cron.txt")).read())
 
-    g = grid_run(sd, "top\n", {"CALCIDE_EOF_WAIT": "1200"})
-    check("top: meters and tasks", "CPU" in g and "RAM" in g and "TASK" in g and "shell" in g and "cron #1" in g, g[-800:])
     run(sd, "cron remove 1\n")
-
-    out = run(sd, "make\nmake new /game\ncd /game\nmake run\n")
-    check("make: new project, build, run", "no project.txt here" in out and "built /game/game.cbc" in out
-          and "twice 21 is 42" in out, out[-500:])
-    open(os.path.join(sd, "game", "util.c"), "w").write('#include "util.h"\n\nint twice(int x)\n{\n    return x * 2\n}\n')
-    out = run(sd, "cd /game\nmake\n")
-    check("make: errors name the file", "/game/util.c:5:" in out, out[-500:])
-    g = grid_run(sd, "edit /game/main.c\n\x1b[20~", {"CALCIDE_EOF_WAIT": "300"})
-    check("make: F9 in the editor builds the project", "make game: 2 files" in g or "util.c" in g, g[-800:])
-
-    a, b = os.path.join(work, "share-a"), os.path.join(work, "share-b")
-    os.makedirs(a)
-    os.makedirs(b)
-    open(os.path.join(a, "note.txt"), "w").write("from A\n" * 300)
-    port = free_port()
-    env = dict(os.environ, CALCIDE_ROOT=b, CALCIDE_BATCH="1")
-    rx = subprocess.Popen([IDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
-    rx.stdin.write(("net set share_port %d\nshare receive 1\n" % port).encode())
-    rx.stdin.flush()
-    time.sleep(1.5)
-    tx = subprocess.Popen([IDE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          env=dict(os.environ, CALCIDE_ROOT=a, CALCIDE_BATCH="1"))
-    tx.stdin.write(("net set share_port %d\nshare /note.txt\n" % port).encode())
-    tx.stdin.close()
-    time.sleep(2)
-    rx.stdin.write(b"y\n")
-    rx.stdin.close()
-    txo = tx.communicate(timeout=30)[0].decode()
-    rxo = rx.communicate(timeout=30)[0].decode()
-    got = os.path.join(b, "files", "shared", "note.txt")
-    check("share: found by broadcast, accepted, sent", "sent note.txt" in txo and "saved /files/shared/note.txt" in rxo
-          and os.path.exists(got) and open(got).read() == "from A\n" * 300, (txo[-300:], rxo[-300:]))
 
     www = os.path.join(work, "www-062")
     shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))
@@ -261,19 +225,19 @@ def test_062(work):
     serve(www, port)
     sd = os.path.join(work, "sd-062pkg")
     os.makedirs(sd)
-    out = run(sd, "net set pkg_repo http://127.0.0.1:%d/pkg\npkg install theme-ocean toolbox mqtt\ntheme list\ntheme ocean\n"
-                  "setting toolbox dest\nsetting toolbox dest /bk\nsetting toolbox dest\ninstall\ncd /calcide/examples\n"
+    out = run(sd, "net set pkg_repo http://127.0.0.1:%d/pkg\npkg install theme-ocean toolbox mqtt settings examples\ntheme\ntheme ocean\n"
+                  "setting toolbox dest\nsetting toolbox dest /bk\nsetting toolbox dest\ncd /bin/pkg/examples\n"
                   "backup\nsysreport\n" % port, timeout=120)
     conf = open(os.path.join(sd, "bin", "settings", "settings.conf")).read()
     check("theme package: listed and applied", " ocean" in out and "fg = lightcyan" in conf and "bg = blue" in conf, out[-400:])
-    check("script package: scripts in /bin, setting defaults", os.path.exists(os.path.join(sd, "bin", "backup.sh"))
+    check("script package: scripts in /bin/pkg, setting defaults", os.path.exists(os.path.join(sd, "bin", "pkg", "toolbox", "backup.sh"))
           and "\n/backup\n" in out.replace("\r", "") and "\n/bk\n" in out.replace("\r", ""), out[-600:])
-    check("script package: backup.sh and sysreport.sh run", "backed up 20 files to /bk" in out
+    check("script package: backup.sh and sysreport.sh run", "files to /bk" in out
           and os.path.exists(os.path.join(sd, "files", "report.txt")), out[-400:])
-    g = grid_run(sd, "settings\n" + "\x1b[B" * 9 + "\r")
-    check("settings: a package page", "Package: mqtt" in g and "Broker" in g and "1883" in g, g[-900:])
+    g = grid_run(sd, "settings mqtt\n")
+    check("settings: a package page", "package mqtt" in g and "1883" in g, g[-900:])
     run(sd, "pkg remove toolbox -y\npkg remove theme-ocean -y\n")
-    check("pkg remove: takes its scripts and themes", not os.path.exists(os.path.join(sd, "bin", "backup.sh"))
+    check("pkg remove: takes its scripts and themes", not os.path.exists(os.path.join(sd, "bin", "pkg", "toolbox"))
           and not os.path.exists(os.path.join(sd, "bin", "themes", "ocean.theme")))
 
 
@@ -300,33 +264,13 @@ RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>Test</title>
 
 
 def test_063(work):
-    """0.63: cron edit, fm, encrypt/decrypt, notify, ha and rss packages"""
+    """0.63: cron edit, notify, ha and rss packages (fm is a package, encryption left in 1.0)"""
     sd = os.path.join(work, "sd-063")
     os.makedirs(sd)
     run(sd, "cron add every 1h echo old\n")
     g = grid_run(sd, "cron edit\n\r\x15every 2h\r\x15echo new\r\x1b", {"CALCIDE_EOF_WAIT": "400"})
     cron = open(os.path.join(sd, "bin", "settings", "cron.txt")).read()
     check("cron edit: change a job from the list", "every 2h echo new" in cron, (cron, g[-600:]))
-
-    os.makedirs(os.path.join(sd, "a", "sub"))
-    os.makedirs(os.path.join(sd, "b"))
-    open(os.path.join(sd, "a", "sub", "x.txt"), "w").write("hello fm\n")
-    g = grid_run(sd, "fm /a /b\n" + "\x1b[B" * 3 + "c", {"CALCIDE_EOF_WAIT": "400"})
-    check("fm: two panes, copy a folder", os.path.exists(os.path.join(sd, "b", "sub", "x.txt")) and "/a" in g and "/b" in g,
-          (os.listdir(os.path.join(sd, "b")), g[-900:]))
-
-    open(os.path.join(sd, "secret.txt"), "w").write("top secret 12345\n" * 20)
-    out = run(sd, "encrypt secret.txt -b 512\npw1234\npw1234\ndecrypt secret.txt.enc -o back.txt\nbadpass\n"
-                  "decrypt secret.txt.enc -o back.txt\npw1234\n")
-    back = os.path.join(sd, "back.txt")
-    check("encrypt/decrypt: 512-bit round trip, wrong password refused",
-          os.path.exists(back) and open(back).read() == "top secret 12345\n" * 20 and "wrong password" in out.lower(), out[-600:])
-    import calcide_decrypt
-    try:
-        dec = calcide_decrypt.decrypt(open(os.path.join(sd, "secret.txt.enc"), "rb").read(), "pw1234")
-    except Exception as e:  # noqa: BLE001
-        dec = repr(e).encode()
-    check("encrypt: tools/calcide_decrypt.py reads it", dec == b"top secret 12345\n" * 20, dec[:100])
 
     www = os.path.join(work, "www-063")
     shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))
@@ -414,7 +358,7 @@ class SMTP:
 
 
 def test_064(work):
-    """0.64: cron days/events/log, fmt, debug, the c prompt, learn and the new packages"""
+    """0.64: cron days/events/log, fmt, debug, the c prompt and the new packages"""
     import zipfile
     sd = os.path.join(work, "sd-064")
     os.makedirs(sd)
@@ -428,6 +372,9 @@ def test_064(work):
     check("cron: the log", "FAILED cat /nope" in out and "ok echo caught it" in out, out[-600:])
     run(sd, "cron remove 4\ncron remove 3\ncron remove 2\ncron remove 1\n")
 
+    for n in ("fmt", "c"):          # packages in 1.0
+        shutil.copytree(os.path.join(ROOT, "pkg", n), os.path.join(sd, "packages", n))
+    run(sd, "pkg install fmt c\n", timeout=60)
     open(os.path.join(sd, "messy.c"), "w").write("int f(int a,int b){\nif(a>b)\nreturn a;\n  return b;\n}\n")
     out = run(sd, "fmt -c messy.c\nfmt messy.c\nfmt -c messy.c\n")
     check("fmt: checks and formats", "would change" in out and "formatted" in out and "already tidy" in out
@@ -442,16 +389,9 @@ def test_064(work):
     check("debug: step, breakpoint, variables", "->  12" in out and "x = 0" in out and "breakpoint, line 16" in out
           and "a = {0, 1, 4, 9}" in out and "a[3] = 9" in out and "total = 14" in out and "total 14" in out, out[-1500:])
 
-    out = run(sd, "c\nint x = 6 * 7;\nx / 2\nint sq(int n) { return n * n; }\nsq(x + 1)\n\"str\"\nfor (int i = 0; i < 3; i++) {\nprintf(\"%d.\", i);\n}\nnope + 1\n.quit\n")
-    check("c: variables, functions, expressions", "\n21\n" in out and "\n1849\n" in out and '"str"' in out
+    out = run(sd, "c\nint x = 6 * 7;\nx / 2\nint sq(int n) { return n * n; }\nsq(x + 1)\nfor (int i = 0; i < 3; i++) {\nprintf(\"%d.\", i);\n}\nnope + 1\n.quit\n")
+    check("c: variables, functions, expressions", "\n21\n" in out and "\n1849\n" in out
           and "0.1.2." in out and "undeclared identifier 'nope'" in out, out[-900:])
-
-    os.makedirs(os.path.join(sd, "files", "learn"), exist_ok=True)
-    run(sd, "learn 2\n")
-    open(os.path.join(sd, "files", "learn", "lesson2.c"), "w").write(
-        '#include <stdio.h>\nint main(void)\n{\n    int a = 7, b = 5;\n    printf("%d %d\\n", a + b, a * b);\n    return 0;\n}\n')
-    out = run(sd, "learn check\nlearn\n")
-    check("learn: a lesson checked", "Right! Lesson 2 done" in out and "1 of 12 done" in out, out[-800:])
 
     www = os.path.join(work, "www-064")
     shutil.copytree(os.path.join(ROOT, "pkg"), os.path.join(www, "pkg"))

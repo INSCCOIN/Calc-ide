@@ -343,7 +343,9 @@ static int open_index(int refresh)
     char *txt;
     npk = 0;
     load_db();
-    if (net_supported() && refresh >= 0 && (refresh || !vfs_stat(PKG_INDEX, 0, 0))) fetch_index(1);   /* -1: never */
+    /* fetched when asked (refresh), or when there is no list at all: neither a
+     * saved index nor a /packages folder. -1: never */
+    if (net_supported() && refresh >= 0 && (refresh || (!vfs_stat(PKG_INDEX, 0, 0) && !vfs_stat(PKG_LOCAL, 0, 0)))) fetch_index(1);
     if ((txt = vfs_load(PKG_INDEX, 0, 0))) { parse_index(txt); free(txt); }
     {   /* /packages on the SD card: added (and preferred when there is no network) */
         void *d = vfs_opendir(PKG_LOCAL);

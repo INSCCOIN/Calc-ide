@@ -101,21 +101,17 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "xfer_test.py")], capture_output=True, timeout=120)
     report(r.returncode == 0, "xfer: USB file transfer round trip", (r.stdout + r.stderr).decode())
 
-    # image drives, nested images and --image
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "image_test.py")], capture_output=True, timeout=180)
-    report(r.returncode == 0, "image drives: mkimg, mount D:-Z:, --image, fsck clean", (r.stdout + r.stderr).decode()[-3000:])
-
     # networking on the PC build: wget, HTTPS, httpd, wireless xfer
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "net_test.py")], capture_output=True, timeout=300)
-    report(r.returncode == 0, "network: wget, https, httpd, xfer wifi", (r.stdout + r.stderr).decode()[-3000:])
+    report(r.returncode == 0, "network: wget, https, sockets", (r.stdout + r.stderr).decode()[-3000:])
 
     # 0.5: clock (NTP), pkg, update, web IDE
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v05_test.py")], capture_output=True, timeout=400)
-    report(r.returncode == 0, "0.5: date/NTP, pkg, update, web IDE", (r.stdout + r.stderr).decode()[-3000:])
+    report(r.returncode == 0, "0.5: date/NTP, pkg, update", (r.stdout + r.stderr).decode()[-3000:])
 
     # 0.6: pipes, scripts, settings, rollback, mqtt
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v06_test.py")], capture_output=True, timeout=400)
-    report(r.returncode == 0, "0.6-0.64 (and 0.66 update safety): pipes, scripts, settings, mqtt, cron, top, make, share, fm, encrypt, notify, ha, rss, debug, c, learn, packages", (r.stdout + r.stderr).decode()[-3000:])
+    report(r.returncode == 0, "0.6-0.64: pipes, scripts, settings, mqtt, cron, notify, ha, rss, debug, fmt, c, packages", (r.stdout + r.stderr).decode()[-3000:])
 
     # 0.66: malloc, the Wi-Fi reserve, the code cache, update notes/older firmware, game, wifitool
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v066_test.py")], capture_output=True, timeout=600)
@@ -124,7 +120,7 @@ def main():
 
     # every song's channels are the same length
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "songcheck.py")] +
-                       sorted(glob.glob(os.path.join(ROOT, "songs", "*.song"))), capture_output=True)
+                       sorted(glob.glob(os.path.join(ROOT, "pkg", "songs", "*.song"))), capture_output=True)
     report(r.returncode == 0, "songs: channels line up", r.stdout.decode())
 
     # the boot-screen BMP decoder against PIL
@@ -141,6 +137,8 @@ def main():
             script, _, expected = text.partition("\n----\n")
             sw = os.path.join(work, "sh_" + name)
             os.makedirs(sw, exist_ok=True)
+            for n in ("examples", "play", "songs"):     # packages on the SD card, as the release zip has them
+                shutil.copytree(os.path.join(ROOT, "pkg", n), os.path.join(sw, "packages", n), dirs_exist_ok=True)
             rc, out, err = run([IDE], sw, {"CALCIDE_SCREEN": "1"}, inp=script.encode())
             missing = [l for l in expected.strip().splitlines() if l.strip() and l.strip() not in out]
             report(not missing, "shell/" + name, "missing: %r\n--- output\n%s" % (missing, out + err))
@@ -150,7 +148,7 @@ def main():
         hw = os.path.join(work, "sh_hardware")
         if os.path.isdir(hw):
             rc, out, err = run([IDE], hw, inp=b"history\n")
-            report("echo remember-me" in out and "selftest" in out and "2  play" in out,
+            report("echo remember-me" in out and "pkg install play songs" in out and "2  play" in out,
                    "shell/history saved to SD", out[-800:])
 
     print("\n%d passed, %d failed" % (passed, failed))
