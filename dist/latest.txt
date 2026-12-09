@@ -1,7 +1,7 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
 version 1.0
-notes lean core, 1.6x faster VM, faster compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card.
-note - the VM runs from RAM and is about 1.6x faster; the compiler about 1.3x
+notes lean core, faster VM and compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card.
+note - the VM runs from RAM; programs run 1.2x to 1.6x fewer VM instructions (1.6x when the compiler compiles itself)
 note - the firmware is about 300 KB smaller and leaves more RAM free
 note - settings, fm, top, fmt, c, xfer, play, themes and examples are packages: pkg install classic
 note - packages live in /bin/pkg/NAME; their commands work at once and go when removed
