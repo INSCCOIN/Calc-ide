@@ -180,3 +180,22 @@ The package system is rewritten to follow a clear, predictable layout similar to
 - Performance measurements (compile time, VM throughput, RAM at prompt, firmware size) should be tracked from 0.7 onward.
 
 *Roadmap for CalcIDE core rewrite — 0.7 to 1.0*
+
+---
+
+## What shipped in 1.0
+
+| Success criterion | Status |
+|---|---|
+| Firmware smaller than 0.66 | Done: 28–44% less flash (Pico 2 W 1,084 → 787 KB; Pico 2 677 → 380 KB; Pico 694 → 392 KB). |
+| Less RAM than 0.66 | Done: Pico 2 W static RAM 159 → 117 KB; the package index no longer takes a fixed 230 KB while `pkg` runs. |
+| Faster compile → run | Done: the self-hosted compiler executes 1.64x fewer instructions compiling itself; the native compiler 1.24x fewer. |
+| Faster VM (target 1.5x) | Partly: 1.24x fewer instructions on the general benchmark on the PC build. The SRAM-resident loop's gain on the PicoCalc is not measured yet; the hardware is untested. |
+| Self-hosting works | Done, checked by the tests (cc1 == cc2), and through the `ccsrc` package. |
+| Features restorable via packages | Done: `pkg install classic` (settings, fm, top, fmt, c, xfer, play, songs, theme, examples). |
+| Clean core | Done: 17 modules removed from the firmware (see the README). |
+| RP2350 and RP2040 support | Done: four builds (RP2350, RP2350 W, RP2040, and the new RP2040 W). |
+
+Dropped on purpose: encryption and the vault, `learn`, `httpd` and the web IDE, `share`, `make`, `tracker`, `selftest`, `calcfetch`, disk-image creation (`mkimg`), wireless `xfer`, and the SD boot launcher builds.
+
+Package layout as built: `/bin/pkg/NAME` (installed), `/home/downloads/pkg/NAME` (staging, emptied after each install), `/bin/pkg/installed.txt`, `/bin/pkg/commands.txt` (commands found automatically), headers to `/include`, themes to `/bin/themes`, and `/packages` on the SD card for installing without Wi-Fi.

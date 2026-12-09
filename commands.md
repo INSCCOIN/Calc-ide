@@ -1,6 +1,6 @@
 # CalcIDE command reference
 
-Commands are case-insensitive. Arguments are separated by spaces, and double quotes group words (`echo "two  spaces"`). Paths can be absolute (`/calcide/examples`) or relative to the current directory, and `.` and `..` work as usual.
+Commands are case-insensitive. Arguments are separated by spaces, and double quotes group words (`echo "two  spaces"`). Paths can be absolute (`/bin/pkg/examples`) or relative to the current directory, and `.` and `..` work as usual.
 
 If a word isn't a command or an alias, CalcIDE looks for a program with that name: `NAME.cbc` in the current directory, then in `/bin`. So `primes` runs `primes.cbc`, like on DOS.
 
@@ -17,8 +17,8 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 - [Wireless (Pico 2 W)](#wireless-pico-2-w)
 - [Date and time](#date-and-time)
 - [Shell conveniences](#shell-conveniences)
-- [make: projects with several files](#make-projects-with-several-files)
 - [Pipes and scripts](#pipes-and-scripts)
+- [Packages](#packages)
 - [Settings: set](#settings-set)
 
 ## Line editing keys
@@ -37,23 +37,12 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 
 | Command | What it does |
 |---|---|
-| `battery` | Battery level in percent with a bar graph, and whether it is charging (read from the keyboard controller). |
 | `shutdown [N]` | Power off, after N seconds if given. Any key cancels the countdown. The keyboard controller cuts power a few seconds after the request. |
 | `reset [N]`, `restart [N]` | Restart the device, after N seconds if given. |
 | `mem`, `free` | Total SRAM, free heap, largest free block, the memory programs will get, the memory kept back (the Wi-Fi reserve), and the code cache. `mem cache clear` empties the code cache. |
-| `uptime` | Time since boot. |
 | `version`, `ver` | CalcIDE and compiler version, chip and build date. |
-| `calcfetch` | System information beside a calculator logo, in the style of fastfetch: OS, chip and clock, uptime, display, memory, disk, mounted drives, page file, battery, temperature, sound, and the 16 colours. |
-| `temp` | The RP2350's (or RP2040's) internal temperature sensor, in °C and °F. |
-| `clock [MHZ]` | Show the CPU clock and the three clock settings. With a number, set the base clock (48–300 on RP2350, saved as `cpu_mhz`; 0 restores the chip's default). Hold Esc at power-on to skip a bad setting. |
-| `clock idle MHZ` | The clock at the prompt and in the editor (`cpu_mhz_idle`; 0 = the base clock). |
-| `clock run MHZ` | The clock while compiling and running programs (`cpu_mhz_run`; 0 = the base clock). |
-| `backlight [N] [KBD]` | Screen backlight 0–255, and optionally the keyboard backlight. Saved. |
 | `exit` | Leave CalcIDE. The Pico restarts, which with the PicoCalc SD boot launcher installed lands back in its menu. A stand-alone install just restarts CalcIDE. |
-| `bye` | Say goodbye and power off. |
-| `settings [PAGE]` | The full-screen settings app. Pages: display, editor, colours, sound, system, screen, wireless, clock, packages. Up/Down pick, Left/Right or Enter change, Esc goes back. Changes are saved at once. |
 | `lock` | Lock the PicoCalc until the lock PIN is typed. Set the PIN in `settings system`, or with `set lock_pin PIN` (`set lock_pin off` removes it). |
-| `top` | The task manager: CPU use and its history, temperature, RAM, SD, page file and battery meters, and the tasks (shell, services, cron jobs). Up/Down choose; on a cron job `R` runs it and `K` removes it, `C` opens the cron editor. Esc quits. |
 | `cron` | List the scheduled commands, when each runs next, and how it went last time. |
 | `cron add every N[s\|m\|h] CMD` | Run CMD every N seconds (10 at least), minutes or hours. |
 | `cron add at HH:MM CMD` | Run CMD every day at that time (needs the clock: `date sync`). |
@@ -63,36 +52,29 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `bootsel` | Reboot into the RP2350/RP2040 USB bootloader to flash a new `.uf2`. |
 
 ```
-/> battery
-Battery: 87%  on battery
-[#################...]
 /> shutdown 10
 Power off in 10 s (any key cancels)
-/> clock
-CPU clock: 150.000 MHz
+/> set cpu_mhz 200
 ```
 
-## Display and sound
+The live system monitor (`top`), the settings app (`settings`), and the clock, battery and temperature readouts are packages: `pkg install top settings`.
+
+## Display
 
 | Command | What it does |
 |---|---|
-| `width [40\|64]` | 40 columns (8×10 font) or 64 columns (5×10 font), always 32 rows. Saved. |
-| `font [8x10\|5x10]` | The same switch, named by font. `font dos` and `font small` also work. |
 | `cls`, `clear` | Clear the screen. |
-| `color FG [BG]` | Default shell colours, 0–15 or names. Saved. |
-| `color list` | Show the 16 colours with their numbers and names. |
-| `color theme NAME`, `theme NAME` | Set shell and editor colours together: `dos`, `classic`, `turbo`, `green`, `amber`, `paper`, `matrix`, `night`. |
 | `cursor [on\|off]` | Show or hide the cursor. `cursor block` / `cursor underline` sets its shape. Saved. |
 | `beep [HZ] [MS]` | Play a tone (default 880 Hz, 200 ms). 20–20000 Hz, up to 10 s. |
-| `mute [on\|off]` | Mute or unmute all system and program sounds. With no argument it toggles. Saved. |
 
 ```
-/> width 64
-64 x 32
-/> color yellow blue
-/> theme green
+/> set width 64
+/> set fg yellow
+/> set bg blue
 /> beep 440 500
 ```
+
+Colours, fonts and width are settings (`set KEY VALUE`, or `settings`). Colour themes are the `theme` package.
 
 ## SD card and files
 
@@ -102,9 +84,6 @@ CPU clock: 150.000 MHz
 | `dir [PATH]` | Long listing with sizes (same as `ls -l`). |
 | `cd [DIR]` | Change directory. With no argument, go to `home` from the settings. |
 | `pwd` | Print the current directory. |
-| `fm [DIR] [DIR]` | Two-pane file manager. Tab/Left/Right switch panes, Enter opens, `E` edit, `X` run, `C`/F5 copy, `M`/F6 move, `N`/F7 new folder, `R` rename, `D`/F8/Del delete. Esc quits into the active folder. |
-| `encrypt FILE [-b 128\|256\|512] [-o OUT]` | Encrypt with a password (PBKDF2-SHA256, ChaCha20, HMAC-SHA256) into `FILE.enc`. 512 is two 256-bit layers. |
-| `decrypt FILE.enc [-o OUT] [-c]` | Decrypt; a wrong password or a changed file is refused before anything is written. `-c` prints to the screen. On a PC: `tools/calcide_decrypt.py`. |
 | `mkdir [-p] DIR...`, `md` | Make directories; `-p` creates parents as needed. |
 | `rmdir DIR`, `rd` | Remove an empty directory. |
 | `rm [-r] PATH...`, `del` | Remove files; `-r` removes directories and everything in them. |
@@ -113,42 +92,32 @@ CPU clock: 150.000 MHz
 | `cat FILE...`, `type` | Print files. |
 | `more FILE` | Print a file one screen at a time (any key: next page, q: stop). |
 | `touch FILE` | Create an empty file. |
-| `hex FILE` | Hex dump. |
-| `df` | Total, used and free space on the SD card, and on each image drive. |
-| `tree [DIR]` | Directory tree with file sizes, the totals, and SD card usage. |
-| `sd`, `sdcard` | Card information: present, SDHC/SDSC, mounted, file system (FAT16/FAT32/exFAT), label, size, free. |
 | `mount` | Mount the card (after swapping cards), reload the settings, and list the drives. |
 | `mount IMAGE.img [D:] [ro]` | Mount a FAT disk image file as a drive letter (see *Disk images and drive letters* below). `mount --image IMAGE.img D:` also works. |
 | `unmount D:` | Unmount an image drive. |
 | `unmount`, `umount` | Unmount every image drive, then flush and unmount the card so it can be removed safely. |
 | `drives` | List C: (the SD card) and every mounted image drive with its type, size, free space, image file and label. |
-| `mkimg FILE.img MB [LABEL]` | Create a blank, formatted FAT image of 1–2047 MB (FAT12, FAT16 or FAT32 by size). |
 | `sync` | Flush file system buffers to the card. |
 
 ```
 /> mkdir -p /projects/game
-/> cp /calcide/examples/life.c /projects/game
+/> cp /bin/pkg/examples/life.c /projects/game
 /> cd /projects/game
 /projects/game> ls -l
     1275  life.c
 1 entries, 1275 bytes
-/projects/game> tree /projects
-/projects
-`-- game/
-    `-- life.c 1275
-1 directories, 1 files, 2 KB
 ```
+
+The two-pane file manager of 0.66 is now the `fm` package (one pane: Enter opens, `c` copies, `m` moves, `d` deletes, `n` makes a folder).
 
 ### Disk images and drive letters
 
-A disk image is a file holding a whole FAT file system: a dump of an SD card or USB stick, a floppy image, or one made with `mkimg`. `mount` attaches one as a drive letter, and from then on it works like a folder:
+A disk image is a file holding a whole FAT file system: a dump of an SD card or USB stick, or a floppy image (make one on a PC: `mkfs.vfat -C games.img 16384`). `mount` attaches one as a drive letter, and from then on it works like a folder:
 
 ```
-/> mkimg games.img 16 GAMES
-/games.img: 16 MB, formatted - mount it with 'mount games.img D:'
 /> mount games.img D:
 games.img mounted as D: - try 'cd D:' or 'ls D:'
-/> cp /calcide/examples/life.c D:/
+/> cp /bin/pkg/examples/life.c D:/
 /> cd D:
 D:/> run life.c
 D:/> drives
@@ -160,14 +129,14 @@ D:/> unmount D:
 
 - **C:** (or `/`, or `sd:`) is always the SD card; **D: to Z:** are images, up to four at once. Without a letter, `mount` takes the first free one from D:.
 - A path starting with `/` is on the SD card even when the current directory is on another drive, so programs and songs that use `/calcide/...` keep working. `D:name` is relative to the current directory when that is on D:, and to D:'s root otherwise.
-- Every command and program sees image drives: `ls`, `cp`, `edit`, `cc`, `run`, `play`, `tracker`, `xfer`, and `fopen()` in C.
+- Every command and program sees image drives: `ls`, `cp`, `edit`, `cc`, `run`, packages, and `fopen()` in C.
 - `mv` between drives copies the file, then deletes the original.
 - `ro` mounts read-only, so nothing on the image can change.
 - An image can sit on another image (`mount D:/inner.img`). Unmount the inner drive first; CalcIDE refuses to unmount or delete an image while it is in use.
 - Images of a whole SD card with a partition table work too: the first FAT partition is used. Images can be up to 2 GB. The image file is not defragmented, so a fragmented image is slower but still works.
 - Drives are not remembered across a restart. To mount one at boot, add the command to `autoexec`, for example `set autoexec mount /games.img D:`.
 
-On the PC build, `calcide --image card.img` (or `CALCIDE_IMAGE=card.img`) uses a disk image as the SD card instead of a folder. A `dd` copy of a real PicoCalc card works, and so does an image made with `mkimg`. Changes are written straight into the image, and `fsck.vfat` stays clean.
+On the PC build, `calcide --image card.img` (or `CALCIDE_IMAGE=card.img`) uses a disk image as the SD card instead of a folder. A `dd` copy of a real PicoCalc card works, and so does an image made with `mkfs.vfat`. Changes are written straight into the image, and `fsck.vfat` stays clean.
 
 ## Programming
 
@@ -179,13 +148,13 @@ On the PC build, `calcide --image card.img` (or `CALCIDE_IMAGE=card.img`) uses a
 | `run FILE.c [ARGS]` | Compile, then run. |
 | `run FILE[.cbc] [ARGS]` | Run a compiled program. Arguments go to `main(argc, argv)`. |
 | `run pf:NAME [ARGS]` | Run a program stored in the page file, directly from flash. |
-| `NAME [ARGS]` | Run `NAME.cbc` from the current directory or `/bin`. |
-| `install [-f]` | Write the examples to `/calcide/examples`, the compiler source to `/calcide/cc`, and create `/bin`. Existing files are kept unless you give `-f`. |
+| `NAME [ARGS]` | Run `NAME.cbc` from the current directory or `/bin`, or an installed package's command. |
+| `cc FILE.c -q` | Compile quietly: only errors and warnings are shown. |
 
 A program that ends with a non-zero code shows `[exit code N]`. With `set show_stats 1`, every program ends with a summary instead:
 
 ```
-[48211 instr, 12 ms, heap 3 KB, stack 152 B, exit 0]
+[12 ms, memory 380 KB, heap 3 KB, stack 152 B, reserve 16 KB, exit 0]
 ```
 
 A compile error shows the line with a caret under the problem. Up to 10 errors are reported at once:
@@ -242,21 +211,16 @@ page file: 768 KB (192 pages of 4 KB)
  free  756 KB
 ```
 
-## Sound and hardware
+## Sound: the play package
+
+`beep` is built in, and programs have `play()`, `play_wav()` and the sound built-ins. The `play` command is a package (`pkg install play`; `pkg install songs` adds 13 songs in `/bin/pkg/songs`):
 
 | Command | What it does |
 |---|---|
-| `play NOTES...` | Play a tune. Notes are `C D E F G A B` with `#` or `b` and an octave (`C#4`, `Eb5`; the default octave is 4). `/N` sets the length (`/1 /2 /4 /8 /16 /32`, default `/4`), `.` makes a note dotted, `R` is a rest, `T140` sets the tempo, `L8` the default length and `O5` the default octave. The break key stops it. See the synthesizer reference below for channels, instruments and drums. |
-| `play FILE.song` | Play a song file (e.g. `play /calcide/songs/chiptune.song`). |
-| `play ... -o OUT.wav` | Render notes or a `.song` to a WAV file (8-bit mono, 16 kHz) instead of the speakers: `play /calcide/songs/caravan.song -o /caravan.wav`. |
-| `wav FILE.wav` | Play an 8- or 16-bit PCM WAV file, mono or stereo, up to 48 kHz. |
-| `tracker [FILE.song]` | A step editor for songs (see *The tracker* below). With no file, it edits `untitled.song`. |
-| `xfer` | Copy files to and from a PC over USB until a key is pressed (see *USB file transfer* below). |
-| `gpio` | List the GPIO pins programs may use: 0–5, 8, 9, 20–22 and 28. |
-| `gpio PIN` | Read a pin. |
-| `gpio PIN in\|out\|up\|down` | Set a pin's mode (`up`/`down` are inputs with a pull resistor). |
-| `gpio PIN 0\|1` | Make a pin an output and set it. |
-| `selftest [quick] [flash]` | Check RAM, the SD card (write, read back, speed), the page file, the compiler and VM (compiles and runs a test program), battery, temperature and clock. Then it shows colour bars and box lines, waits for a key, and plays three notes, asking y/n after each. `quick` skips the interactive part; `flash` also writes and erases a page-file object. |
+| `play NOTES...` | Play a tune. Notes are `C D E F G A B` with `#` or `b` and an octave (`C#4`, `Eb5`; the default octave is 4). `/N` sets the length (`/1 /2 /4 /8 /16 /32`, default `/4`), `.` makes a note dotted, `R` is a rest, `T140` sets the tempo, `L8` the default length and `O5` the default octave. The break key stops it. Quote notes that use `|` for channels: `play "C4 E4 \| K SN"`. |
+| `play FILE.song` | Play a song file (e.g. `play /bin/pkg/songs/chiptune.song`). |
+| `play FILE.wav` | Play an 8- or 16-bit PCM WAV file, mono or stereo, up to 48 kHz. |
+| `play ... -o OUT.wav` | Render notes or a `.song` to a WAV file (8-bit mono, 16 kHz) instead of the speakers. |
 
 ### The synthesizer
 
@@ -292,45 +256,14 @@ T120
 
 ```
 /> play T160 E5/8 D#5/8 E5/8 D#5/8 E5/8 B4/8 D5/8 C5/8 A4/4.
-/> play T120 C4 E4 G4 C5 | K/4 SN/4 K/4 SN/4
-/> play /calcide/songs/ode.song
-/> wav /music/intro.wav
-/> gpio 2 1
-GP2 = 1
-/> selftest quick
-CalcIDE 0.3 self test
-memory     PASS  64 KB tested, 412 KB free, largest 398 KB
-sd card    PASS  FAT32 32 KB verified, write 480 KB/s, read 1100 KB/s
-...
+/> play "T120 C4 E4 G4 C5 | K/4 SN/4 K/4 SN/4"
+/> play /bin/pkg/songs/ode.song
+/> play /music/intro.wav
 ```
 
-### The tracker
+### USB file transfer: the xfer package
 
-`tracker FILE.song` edits a song as a grid: four channel columns, with one row per sixteenth note (16 rows per bar). A cell is a note, a drum, `---` (note off), or empty. An empty cell holds whatever is above it, so a C4 followed by three empty rows is a quarter note. Saving writes a normal `.song` file. The song ends at the end of the last bar that has something in it.
-
-| Key | Action |
-|---|---|
-| `a`–`g` | a note at the octave shown in the title bar |
-| `#` | raise the note a semitone |
-| `+` / `-` | octave up / down (the cell, and the default for new notes) |
-| `k s h o p t l y` | kick, snare, hi-hat, open hat, clap, high tom, low tom, crash |
-| `r` | note off (a rest) |
-| Space, Del, Backspace | clear the cell (Space also moves down) |
-| `n` | step: how far the cursor moves after a note (1, 2, 4, 8 rows) |
-| `i`, `[` `]` | the channel's instrument; its volume down / up |
-| `{` `}` | tempo down / up by 5 |
-| Arrows, Tab, PgUp/PgDn, Home/End | move (PgUp/PgDn move a bar) |
-| Ins / Ctrl+K | insert / delete a row in this channel |
-| Ctrl+D | copy this bar to the next bar |
-| Enter | play from the start of this bar; F5 or Ctrl+R plays it all; break stops |
-| Ctrl+S | save; Ctrl+W saves and also renders `FILE.wav` |
-| F1 | help; Esc or Ctrl+Q quits (asks to save) |
-
-Notes preview as you type them. Any `.song` opens if its notes fit the sixteenth-note grid (no `/32`). Slides, effects and tempo changes are dropped, and you're told when that happens.
-
-### USB file transfer
-
-`xfer` turns the USB serial port into a file server. Plug the PicoCalc into a PC and type `xfer` on it. Then, on the PC (Python 3; on Windows install `pyserial` first):
+`xfer` (`pkg install xfer`) turns the USB serial port into a file server. Plug the PicoCalc into a PC and type `xfer` on it. Then, on the PC (Python 3; on Windows install `pyserial` first):
 
 ```
 python3 tools/calcxfer.py /dev/ttyACM0 ls /
@@ -339,8 +272,6 @@ python3 tools/calcxfer.py /dev/ttyACM0 get /caravan.wav
 python3 tools/calcxfer.py /dev/ttyACM0 mkdir /music put a.song /music/ put b.song /music/
 python3 tools/calcxfer.py /dev/ttyACM0 bye
 ```
-
-`xfer wifi` does the same over Wi-Fi on a Pico 2 W (see below and [WIRELESS.md](WIRELESS.md)).
 
 The port is `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on macOS and `COM3` (or similar) on Windows. Every file is checked with a CRC-32. A destination ending in `/` keeps the file's name. Pressing any key on the PicoCalc, or `bye`, ends transfer mode. While it is on, the screen shows each file sent or received.
 
@@ -357,19 +288,14 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 | `net` | Shows the settings in `/bin/wireless/net.cfg`. |
 | `net set KEY VALUE` | Changes and saves a setting, for example `net set download_limit 512`. |
 | `net reload` / `net defaults` | Re-reads the files / puts every setting back to its default. |
-| `ping HOST [-c N]` | Pings a host; `-c 0` keeps going until a key is pressed. |
 | `wget URL [FILE] [-q] [--limit KB/s]` | Downloads over HTTP or HTTPS. URL may be `gh:USER/REPO/PATH` (or `gh:USER/REPO@BRANCH/PATH`). FILE `-` prints the download on the screen. |
-| `share receive` | Wait for a file from another PicoCalc on the same Wi-Fi. Asks before saving it in `/files/shared`. |
-| `share FILE [HOST[:PORT]]` | Send a file; without HOST it finds the PicoCalcs running `share receive`. |
-| `httpd [PORT]` | Web file manager and web IDE for the SD card; open the address it shows and type its PIN (a new one each time, or a fixed one: `net set httpd_pin 2468`). **Code** opens a `.c` file in the editor, which has Compile, Run (on the PicoCalc, output in the browser), input and Stop. Any key on the PicoCalc stops the server when no program is running. |
-| `xfer wifi` | File transfer over Wi-Fi, for `calcxfer.py wifi:ADDRESS`, with a PIN. |
 | `pkg list` | Packages in the repository (`*` installed, `^` newer version available). |
 | `pkg installed` | The installed packages with their version, size and number of files, and the total. Works without Wi-Fi. |
 | `pkg search WORD` / `pkg info NAME` | Finds packages by name or description / shows one package's files, dependencies and status. |
-| `pkg install NAME...` | Downloads to `/pkg/NAME/` (installing anything it `needs` first). Its main program is compiled to `/bin/NAME.cbc`, so you start it by typing `NAME`. |
-| `pkg remove [-y] NAME...` | Deletes `/pkg/NAME/` and `/bin/NAME.cbc`. It shows the size and asks `[y/N]` first (`-y` skips the question), and warns if another installed package needs it. |
-| `pkg update` / `pkg upgrade [NAME]` | Re-reads the package list (and shows which packages have updates) / installs the newer versions. |
-| `update` | Checks for new CalcIDE firmware, asks, downloads it, checks its SHA-256 and installs it. The `.uf2` build flashes itself and restarts. The SD boot build replaces its `.bin` in the launcher's apps folder. |
+| `pkg install NAME...` | Downloads to `/home/downloads/pkg/NAME`, installs anything it `needs` first, then moves it to `/bin/pkg/NAME`. Its main program is compiled to `/bin/pkg/NAME/NAME.cbc`, so you start it by typing `NAME`. |
+| `pkg remove [-y] NAME...` | Deletes `/bin/pkg/NAME` and its commands. It shows the size and asks `[y/N]` first (`-y` skips the question), and warns if another installed package needs it. |
+| `pkg refresh` / `pkg update [NAME]` | Re-reads the package list / installs the newer versions. |
+| `update` | Checks for new CalcIDE firmware, asks, downloads it, checks its SHA-256 and installs it. The `.uf2` build flashes itself and restarts. |
 | `update check` / `update -y` | Only reports whether there is a newer version / installs without asking. |
 | `update notes` | What's new in the newest version. `update` shows the same before it asks to download. |
 | `update file X.bin [--older]` | Installs a firmware `.bin` from the SD card. This works on every board, even without Wi-Fi. It says which version and board the file is for, and asks before installing an older version (even with `-y`; `--older` skips that question), the same version again, or a build for another board. One for another chip is refused. |
@@ -405,29 +331,10 @@ C programs: `time(0)` returns Unix time once the clock is set (seconds since pow
 
 ```
 /> alias ll=ls -l
-/> alias ex=cd /calcide/examples
+/> alias ex=cd /bin/pkg/examples
 /> ex
-/calcide/examples> ll
+/bin/pkg/examples> ll
 ```
-
-## make: projects with several files
-
-A folder with a `project.txt` is a project:
-
-```
-# project.txt
-name: game
-files: main.c player.c map.c
-```
-
-| Command | What it does |
-|---|---|
-| `make` | Build the project in this folder into `NAME.cbc`. The files are compiled together as one program, so a function in one file can be called from another (declare it first, or put the declarations in a `.h`). |
-| `make run [ARGS]` | Build it and run it. |
-| `make clean` | Remove `NAME.cbc`. |
-| `make new FOLDER` | Start a project: `project.txt`, `main.c`, `util.c` and `util.h`. |
-
-In the editor, **F5** and **F9** build the whole project when the file (or a `.h` next to it) belongs to one, and an error opens the file it is in.
 
 ## Pipes and scripts
 
@@ -495,3 +402,19 @@ The keys are listed in the README under *Settings: settings.conf*. Some examples
 /> set max_files 6
 /> set show_stats 1
 ```
+
+## Packages
+
+`pkg` installs packages into `/bin/pkg/NAME`; their commands work at once. See the README's *Packages* section for the layout and `pkg.txt`.
+
+| Command | What it does |
+|---|---|
+| `pkg list`, `pkg search WORD`, `pkg info NAME` | The packages there are (from the repository, and the SD card's `/packages`). |
+| `pkg install NAME...` | Install, with what each needs; `pkg install /path/folder` installs a folder. |
+| `pkg installed` | What is installed; `^` marks a newer version. |
+| `pkg update [NAME]` | Replace old versions with new ones (your `data:` files are kept). `upgrade` is the same. |
+| `pkg refresh` | Fetch the package list again. |
+| `pkg remove [-y] NAME...`, `pkg purge NAME` | Remove packages and their commands; `purge` also removes their settings. |
+| `setting PKG [KEY [VALUE]]` | Show or change a package's settings. |
+
+`pkg install classic` installs what 0.66 had built in: `settings`, `fm`, `top`, `fmt`, `c`, `xfer`, `play`, `songs`, `theme` and `examples`.

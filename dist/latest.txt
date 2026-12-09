@@ -1,15 +1,15 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 0.66
-notes update shows notes and guards older firmware, 80 KB more memory with Wi-Fi off, programs run from flash, faster malloc; packages: game, wifitool
-note - update shows what's new first; update file asks before going back to an older version (--older)
-note - Wi-Fi off: programs get about 80 KB more (Settings > System > Wi-Fi reserve)
-note - programs run from a code cache in flash, so their code takes no RAM (mem; code_cache_kb)
-note - malloc/free are much faster and fragment less
-note - pkg install game: sprites, tile maps, double buffering, held keys, sound; plays Starfall
-note - pkg install wifitool: Wi-Fi doctor, scan, signal meter and log, ping, dns, port, speed
-file rp2350w calcide-0.66-rp2350w.bin 1084352 e73f046590f03e7aa8b21c57af6fd04c67a532036ce5be6b7a4e6427d62bb98f
-file rp2350 calcide-0.66-rp2350.bin 677352 c8afacb21c9a1c9b54b587780a657b96e0f3ccf39e1e54c6c4208c722bbf2c94
-file rp2040 calcide-0.66-rp2040.bin 694140 6fa5bfc2a4d939599084ed52541ca238859534442b71a1536b2de7fe786d1837
-file rp2350w-sdboot calcide-0.66-rp2350w-sdboot.bin 1083120 a74edb2259232b343ee7da6d32746092a8c4a22e80e74162e3754e812ec2aab6
-file rp2350-sdboot calcide-0.66-rp2350-sdboot.bin 676120 8cddf96e68536da3dce3c360e5e3d0a6138dcd7a452c9998c98d4c8c6c875f6f
-file rp2040-sdboot calcide-0.66-rp2040-sdboot.bin 692860 46cd9e83897d4704e138c48a3692ac1bf19eb50c83d1d6af6d8ec224059baeec
+version 1.0
+notes lean core, 1.6x faster VM, faster compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card.
+note - the VM runs from RAM and is about 1.6x faster; the compiler about 1.3x
+note - the firmware is about 300 KB smaller and leaves more RAM free
+note - settings, fm, top, fmt, c, xfer, play, themes and examples are packages: pkg install classic
+note - packages live in /bin/pkg/NAME; their commands work at once and go when removed
+note - new built-ins for packages: system, exec_after, conf_key, usb_read/write, listdir, stat_path
+note - Pico W (RP2040 + Wi-Fi) is supported
+note - encryption, learn, httpd, share, make and the SD boot builds are gone
+note - 1.0 wants a fresh flash and a freshly formatted SD card
+file rp2350w calcide-1.0-rp2350w.bin 787000 b1b0dc46c51de2e4b6416b756f5c5e10ed9e538a6e398a092d7fa8e5b5911341
+file rp2350 calcide-1.0-rp2350.bin 379968 1bbdc8cd5f263f61b00d25b52d6be3b1154958122755be3b25c924aa5d4a8c5c
+file rp2040w calcide-1.0-rp2040w.bin 808364 03357e1809be3fabd086e7762c4e4e38af954c2845cb0bb593a1522b99315b6a
+file rp2040 calcide-1.0-rp2040.bin 391884 44cf58cbc6badbf0814361e5a52273c225fd76ce7acd1458319e18abc12139f6

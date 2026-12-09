@@ -18,8 +18,6 @@ typedef struct {
     int  download_limit;    /* KB/s for wget and http_get; 0 = no limit */
     int  timeout;           /* seconds to wait for a server */
     int  join_timeout;      /* seconds to wait for Wi-Fi */
-    int  httpd_port;
-    int  xfer_port;
     int  tls_verify;        /* check HTTPS certificates against certs.pem */
     int  ping_count;
     char hostname[32];
@@ -33,8 +31,6 @@ typedef struct {
     int  boot_join;         /* join a saved network at power-on */
     int  boot_clock;        /* set the clock from the network at power-on */
     int  boot_update;       /* look for new firmware at power-on */
-    int  share_port;        /* share: UDP and TCP port */
-    char httpd_pin[8];      /* a fixed web IDE PIN (empty = a new one each time) */
 } NetConf;
 
 extern NetConf g_net;

@@ -10,7 +10,7 @@ IDE pictures are taken in a real browser with Playwright.
 
 | | |
 |:-:|:-:|
-| ![Boot screen](splash.png)<br>The boot screen | ![calcfetch](calcfetch.png)<br>`calcfetch` |
+| ![Boot screen](splash.png)<br>The boot screen |
 | ![Shell](shell.png)<br>The shell: `version`, `ls`, `run`, `battery`, `mem` | ![help](help.png)<br>`help` |
 
 ## The editor
@@ -26,14 +26,14 @@ IDE pictures are taken in a real browser with Playwright.
 |:-:|:-:|
 | ![Mandelbrot](mandel.png)<br>`run mandel.c` | ![Life](life.png)<br>`run life.c` |
 | ![Guess](guess.png)<br>`run guess.c` (keyboard input) | ![sysinfo](sysinfo.png)<br>`run sysinfo.c` |
-| ![Runtime error](errors.png)<br>A runtime error, with the line and function | ![Tracker](tracker.png)<br>`tracker` (song editor) |
+| ![Runtime error](errors.png)<br>A runtime error, with the line and function |
 
 ## Files, memory and settings
 
 | | |
 |:-:|:-:|
 | ![Files](files.png)<br>`tree`, `df`, `ls -l` | ![Page file](pf.png)<br>The flash page file (`pf`) |
-| ![Themes](themes.png)<br>`theme turbo` and `color list` | ![Self test](selftest.png)<br>`selftest quick` |
+| ![Themes](themes.png)<br>`theme turbo` and `color list` |
 
 ## Wireless (Pico 2 W)
 
@@ -42,7 +42,7 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | | |
 |:-:|:-:|
 | ![wifi](wifi.png)<br>`wifi` | ![net](net.png)<br>`net`: settings in /bin/wireless/net.cfg |
-| ![httpd](httpd.png)<br>`httpd`: the web file manager and IDE with its PIN | ![date](date.png)<br>`date`: the network clock (0.5) |
+| ![date](date.png)<br>`date`: the network clock (0.5) |
 | ![pkg](pkg.png)<br>`pkg update`, `pkg list`, `pkg info` (0.5) | ![pkg install](pkg-install.png)<br>`pkg install bigclock` (0.5) |
 | ![bigclock](bigclock.png)<br>The `bigclock` package | ![update](update.png)<br>`update check` (0.5) |
 
@@ -51,8 +51,8 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | | |
 |:-:|:-:|
 | ![debug](debug.png)<br>`debug fib.c`: step, finish, list | ![c](c-prompt.png)<br>`c`, the C prompt |
-| ![learn](learn.png)<br>`learn 4` | ![fmt](fmt.png)<br>`fmt -c` |
-| ![calendar](calendar.png)<br>`calendar` | ![vault](vault.png)<br>`vault` |
+| ![fmt](fmt.png)<br>`fmt -c` |
+| ![calendar](calendar.png)<br>`calendar` |
 | ![basic](basic.png)<br>`basic` | ![db](db.png)<br>`db` |
 | ![zip](zip.png)<br>`zip` and `zip -l` | ![units](units.png)<br>`units` |
 
@@ -61,7 +61,7 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | | |
 |:-:|:-:|
 | ![fm](fm.png)<br>`fm`: the two-pane file manager | ![cron edit](cron-edit.png)<br>`cron edit`: editing a job's schedule |
-| ![encrypt](encrypt.png)<br>`encrypt -b 512` and `decrypt -c` | ![notify](notify.png)<br>The `notify` package |
+| ![notify](notify.png)<br>The `notify` package |
 | ![ha](ha.png)<br>`ha`: Home Assistant over MQTT | ![rss](rss.png)<br>`rss`: headlines from a feed |
 | ![rss item](rss-item.png)<br>`rss`: a headline's summary | |
 
@@ -70,7 +70,7 @@ On the PC build the network is the PC's own, so these show `(PC network)`.
 | | |
 |:-:|:-:|
 | ![top](top.png)<br>`top`: the task manager | ![cron](cron.png)<br>`cron`: scheduled commands |
-| ![make](make.png)<br>`make new` and `make run` | ![package settings](settings-pkg.png)<br>A package's settings page (`mqtt`) |
+| ![package settings](settings-pkg.png)<br>A package's settings page (`mqtt`) |
 | ![theme package](theme-pkg.png)<br>The `theme-ocean` package in the editor | |
 
 ## New in 0.61
@@ -103,12 +103,8 @@ Installed with `pkg install NAME`.
 The file manager in a browser, and a program edited in the browser and run on
 the PicoCalc, with its input typed in the browser.
 
-![Web file manager](web-files.png)
 
-![Web IDE](web-ide.png)
 
 In dark mode:
 
-![Web file manager, dark](web-files-dark.png)
 
-![Web IDE, dark](web-ide-dark.png)

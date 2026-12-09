@@ -167,8 +167,6 @@ def test_061(work):
     out = run(sd, "version\n")
     check("lock PIN: off", "locked" not in out and "on-device C IDE" in out, out[-300:])
 
-    out = run(sd, "net set httpd_pin 12ab\nnet set httpd_pin 2468\n")
-    check("httpd_pin: digits only", "bad value" in out, out[-300:])
 
     www = os.path.join(work, "www-061")
     os.makedirs(os.path.join(www, "dist"))

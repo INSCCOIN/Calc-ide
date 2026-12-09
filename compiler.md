@@ -178,7 +178,7 @@ Everything below is always declared, so `#include` lines are optional. The full 
 | `void blit(x, y, w, h, void *px)` | copy `w`×`h` RGB565 pixels (`unsigned short`) to the panel at once, clipped to the screen |
 | `void blit8(x, y, w, h, void *px, void *pal, int scale)` | the same from 8-bit colour numbers through a palette of 256 RGB565 values, each pixel drawn `scale`×`scale` (the `game` package's double buffer) |
 | `int keydown(int key)` | 1 while a key is held down (`'a'`, `' '`, `KEY_LEFT` …); for games |
-| `int play(char *notes)` | play a tune on the 4-channel synthesizer: `play("T140 ISQ L8 C4 E4 G4 C5/2 \| K SN K SN")`, or a song file with `play("@/calcide/songs/ode.song")` (see the synthesizer section in commands.md, and [SONGS.md](SONGS.md) for a tutorial and the `jukebox.c` demo); 0, or -1 for a bad song |
+| `int play(char *notes)` | play a tune on the 4-channel synthesizer: `play("T140 ISQ L8 C4 E4 G4 C5/2 \| K SN K SN")`, or a song file with `play("@/bin/pkg/songs/ode.song")` (see the synthesizer section in commands.md, and [SONGS.md](SONGS.md) for a tutorial and the `jukebox.c` demo); 0, or -1 for a bad song |
 | `int play_wav(char *path)` | play a PCM `.wav` (8/16-bit, mono/stereo, up to 48 kHz); 0 or -1 |
 | `int play_to_wav(char *notes, char *path)` | render a tune, or `"@/file.song"`, to a `.wav` file instead of the speakers (8-bit mono, 16 kHz); 0 or -1 |
 | `int gpio_mode(int pin, int mode)` | `GPIO_IN`, `GPIO_OUT`, `GPIO_PULLUP`, `GPIO_PULLDOWN`; -1 for a pin the PicoCalc uses |
@@ -188,6 +188,20 @@ Everything below is always declared, so `#include` lines are optional. The full 
 | `int uart_getc(int port)`, `int uart_read(int port, void *buf, int max)`, `int uart_available(int port)` | receive without waiting: `uart_getc` gives -1 when nothing has arrived |
 | `int pf_read(char *name, void *buf, int max)` | read a page-file object; returns its length, or -1 |
 | `int pf_write(char *name, void *buf, int len)` | write one (keep it rare: flash wears) |
+
+New in 1.0, mostly for packages:
+
+| Function | |
+|---|---|
+| `int system(char *cmd)` | run a built-in shell command (`system("set fg yellow")`, `system("mem")`); 0 if it worked. `cc`, `run`, `debug`, `edit`, `sh`, `pkg` and `update` are refused: use `exec_after` |
+| `int exec_after(char *cmd)` | run any command once this program has ended (`exec_after("edit /notes.txt")`); the last call wins |
+| `int conf_key(int i, char *buf, int max)` | the i-th setting, as `KEY\tVALUE\tKIND`: KIND is `int LO HI`, `color` or `text`. From 1000 on, the wireless settings, as `KEY\tVALUE\tnet\tHELP`. Returns 0 past the end. Change them with `system("set KEY VALUE")` or `system("net set KEY VALUE")` |
+| `int usb_read(void *buf, int max, int ms)` | raw bytes from the USB serial port: waits up to `ms` for the first, returns how many. While a program uses the port, the console stops mirroring to it |
+| `int usb_write(void *buf, int n)` | raw bytes to the USB serial port |
+| `int listdir(char *path, char *buf, int max)` | a folder's entries as `D SIZE NAME` or `F SIZE NAME` lines; the count, or -1 |
+| `int stat_path(char *path, int info[2])` | 1 if the path exists, with `info[0]` = 1 for a folder and `info[1]` = the size |
+
+Removed in 1.0: the encryption, secret store and SHA-256 built-ins.
 
 `<picocalc.h>` defines `GPIO_IN`, `GPIO_OUT`, `GPIO_PULLUP`, `GPIO_PULLDOWN`, `KEY_UP`, `KEY_DOWN`, `KEY_LEFT`, `KEY_RIGHT`, `KEY_ENTER`, `KEY_BACKSPACE`, `KEY_TAB`, `KEY_ESC`, `KEY_DEL`, `KEY_INSERT`, `KEY_HOME`, `KEY_END`, `KEY_PGUP`, `KEY_PGDN`, `KEY_BREAK`, `KEY_F1`…`KEY_F10`, and the 16 colour names.
 
@@ -226,12 +240,12 @@ The block is as large as free RAM allows (`vm_mem_kb = 0`), which is about 400 K
 
 ## Self-hosting
 
-`install` puts the compiler's source on the SD card. Then:
+`pkg install ccsrc` puts the compiler's source in `/bin/pkg/ccsrc`. Then:
 
 ```
-cc /calcide/cc/cc.c -o /bin/cc.cbc       # the firmware's native compiler builds it
+cc /bin/pkg/ccsrc/cc.c -o /bin/cc.cbc    # the firmware's native compiler builds it
 run /bin/cc.cbc prog.c -o prog.cbc       # the compiler, running on the VM
-run /bin/cc.cbc /calcide/cc/cc.c -o /bin/cc2.cbc
+run /bin/cc.cbc /bin/pkg/ccsrc/cc.c -o /bin/cc2.cbc
 ```
 
 `cc.cbc` and `cc2.cbc` are identical; the test suite checks this on every run. Compiling the compiler needs about 320 KB of VM memory, so it fits on an RP2350 but not an RP2040. The same `cc.c` is also compiled by gcc into the firmware, through `cc/ccport.h`, as the fast native `cc` command. The two compilers produce identical output.
@@ -242,8 +256,8 @@ run /bin/cc.cbc /calcide/cc/cc.c -o /bin/cc2.cbc
 - **Constant folding** happens as code is emitted, by watching for runs of immediate values. The same mechanism evaluates array sizes, `case` labels, `enum` values and global initializers.
 - **Global initializers** that aren't constants become small code fragments, chained to run before `main`.
 - **The preprocessor** is part of the lexer, with token-level macro expansion and recycled buffers. Compiling the compiler (4,800 lines plus 167 built-in declarations) takes about 160 KB of compiler memory.
-- **The bytecode** has 145 opcodes: 32-bit and 64-bit integer, float and double arithmetic, plus fused forms for local and global loads, store-and-discard, add-immediate and compare-and-branch. A 64-bit value occupies two operand cells. A `.cbc` file holds a 48-byte header, the code, the initialised data, a line table, a function table and the source file names. The last three exist so runtime errors can name a line. `tools/cbcdis.py` disassembles a `.cbc`.
-- **The VM** is a switch interpreter over a 32-bit operand stack. Floats are carried as their IEEE bit patterns. Every load and store is bounds checked.
+- **The bytecode** has 148 opcodes: 32-bit and 64-bit integer, float and double arithmetic, plus fused forms for local and global loads, store-and-discard, add-immediate, compare-and-branch, and (1.0) loading a local `double` (`LLD`), loading through a pointer plus an offset (`LDWO`) and increments whose value is dropped. A `for` loop's step is emitted after its body, so each pass takes one jump instead of two, and a constant condition emits no test. A 64-bit value occupies two operand cells. A `.cbc` file holds a 48-byte header, the code, the initialised data, a line table, a function table and the source file names. The last three exist so runtime errors can name a line. `tools/cbcdis.py` disassembles a `.cbc`.
+- **The VM** is a direct-threaded interpreter (computed goto) over a 32-bit operand stack. On the PicoCalc its loop and dispatch tables run from SRAM rather than through the flash cache. The time slice is counted on jumps and calls only. Floats are carried as their IEEE bit patterns. Every load and store is bounds checked.
 
 ## Differences from standard C
 

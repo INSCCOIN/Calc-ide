@@ -5,7 +5,6 @@ CalcIDE has a small 4-channel synthesizer. You can use it three ways:
 - **From the shell:** `play C4 E4 G4` plays notes straight away.
 - **From a song file:** `play mysong.song` plays a text file, one line per channel.
 - **From C:** `play("C4 E4 G4")` and `play("@/path/mysong.song")` work inside your programs.
-- **With the tracker:** `tracker mysong.song` is a grid editor where you place notes on a sixteenth-note grid instead of typing lengths ([see below](#the-tracker)).
 
 Any of these can also be saved as a `.wav` file: `play mysong.song -o mysong.wav`.
 
@@ -18,7 +17,6 @@ All three use the same note language, so anything you try at the prompt can go i
 - [Demo 1: writing a song file, step by step](#demo-1-writing-a-song-file-step-by-step)
 - [Demo 2: play() from C](#demo-2-play-from-c)
 - [Sound shaping](#sound-shaping)
-- [The tracker](#the-tracker)
 - [Saving to WAV and copying to a PC](#saving-to-wav-and-copying-to-a-pc)
 - [Keeping channels in step](#keeping-channels-in-step)
 - [Tips for sounding good](#tips-for-sounding-good)
@@ -29,13 +27,13 @@ All three use the same note language, so anything you try at the prompt can go i
 
 ## Quick start
 
-Run `install` once. It copies the bundled songs to `/calcide/songs/` and the examples to `/calcide/examples/`.
+Install the `songs` package once (it brings the `play` command with it); the songs go to `/bin/pkg/songs/`. The examples are the `examples` package.
 
 ```
-/> install
-/> ls /calcide/songs
-/> play /calcide/songs/demo.song
-/> play /calcide/songs/lavalamp.song
+/> pkg install songs examples
+/> ls /bin/pkg/songs
+/> play /bin/pkg/songs/demo.song
+/> play /bin/pkg/songs/lavalamp.song
 ```
 
 `demo.song` plays every instrument and every drum, so it's the best one to try first. The **break key** stops whatever is playing.
@@ -46,10 +44,10 @@ Try a few notes yourself:
 /> play C4 E4 G4 C5
 /> play T180 L8 C5 D5 E5 F5 G5 A5 B5 C6/2
 /> play K/4 SN/4 K/8 K/8 SN/4
-/> play T120 C4/2 G4/2 | ITRI C3/1 | K SN K SN
+/> play "T120 C4/2 G4/2 | ITRI C3/1 | K SN K SN"
 ```
 
-The last one plays a melody, a bass line and a drum beat at once. The `|` separates channels.
+The last one plays a melody, a bass line and a drum beat at once. The `|` separates channels; in the shell, put the notes in quotes, or the shell takes `|` for a pipe.
 
 ### The bundled songs
 
@@ -69,7 +67,7 @@ The last one plays a melody, a bass line and a drum beat at once. The `|` separa
 | `caravan.song` | *Cosmic Caravan*: a G mixolydian groove | 1:23 |
 | `mandala.song` | *Electric Mandala*: F lydian, floats then grooves | 1:20 |
 
-Open any of them with `edit /calcide/songs/caravan.song` to see how it's written.
+Open any of them with `edit /bin/pkg/songs/caravan.song` to see how it's written.
 
 ---
 
@@ -153,14 +151,14 @@ Drums can share a channel with notes, but they're easier to read on a channel of
 Separate up to four channels with `|`. They all start together:
 
 ```
-/> play T100 E5 D5 C5/2 | ITRI V9 C3/2 G2/2 | K/4 SN/4 K/4 SN/4
+/> play "T100 E5 D5 C5/2 | ITRI V9 C3/2 G2/2 | K/4 SN/4 K/4 SN/4"
 ```
 
 ---
 
 ## Demo 1: writing a song file, step by step
 
-We'll build `sunrise.song`, a 36-second, 4-channel song in C major. The finished file is bundled at `/calcide/songs/sunrise.song` if you want to skip ahead.
+We'll build `sunrise.song`, a 36-second, 4-channel song in C major. The finished file is bundled at `/bin/pkg/songs/sunrise.song` if you want to skip ahead.
 
 ### Step 1: try a melody at the prompt
 
@@ -300,13 +298,13 @@ Save it as `/charge.c` and type `run /charge.c`.
 Put `@` in front of a path to play a song file:
 
 ```c
-if (play("@/calcide/songs/sunrise.song") < 0)
+if (play("@/bin/pkg/songs/sunrise.song") < 0)
     printf("couldn't play it - did you run 'install'?\n");
 ```
 
 ### The full demo: jukebox.c
 
-`examples/jukebox.c` (installed as `/calcide/examples/jukebox.c`) shows everything:
+`examples/jukebox.c` (installed as `/bin/pkg/examples/jukebox.c`) shows everything:
 
 1. it plays a fixed three-channel tune;
 2. it **builds a song in memory** with `sprintf` and `strcat`, then plays it at two tempos;
@@ -314,7 +312,7 @@ if (play("@/calcide/songs/sunrise.song") < 0)
 4. it offers a **jukebox menu** that plays `.song` files.
 
 ```
-/> run /calcide/examples/jukebox.c
+/> run /bin/pkg/examples/jukebox.c
 ```
 
 ```c
@@ -383,7 +381,7 @@ void jukebox(void)
         k = getkey();
         if (k == 'q' || k == KEY_ESC) { printf("bye\n"); return; }
         if (k < '1' || k >= '1' + NSONGS) { printf("?\n"); continue; }
-        sprintf(path, "@/calcide/songs/%s.song", titles[k - '1']);
+        sprintf(path, "@/bin/pkg/songs/%s.song", titles[k - '1']);
         printf("playing %s\n", path + 1);
         if (play(path) < 0) printf("can't play it - run 'install' first\n");
     }
@@ -441,7 +439,7 @@ Five more tokens change *how* a note sounds. Each applies to the following notes
 `AT0 RL0` puts the envelope back to the default, a short click-free attack and release.
 
 ```
-/> play T100 ISAW C5 E5 G5/2 | ISIN AT300 RL300 C4/1
+/> play "T100 ISAW C5 E5 G5/2 | ISIN AT300 RL300 C4/1"
 /> play T100 ISAW VB6 C5 E5 G5/2
 /> play T120 C4~C5/4 C5~G4/4 G4~C6/2
 /> play T140 [C5/8 E5/8 G5/8 E5/8]x2 TP+5 [C5/8 E5/8 G5/8 E5/8]x2 TP+7 [C5/8 E5/8 G5/8 E5/8]x2
@@ -452,48 +450,8 @@ The last line plays the same riff in three keys. Transpose saves rewriting a sec
 `songs/shapes.song` plays each effect in turn, then a key change of the whole band:
 
 ```
-/> play /calcide/songs/shapes.song
+/> play /bin/pkg/songs/shapes.song
 ```
-
----
-
-## The tracker
-
-`tracker` is a grid editor for songs. Instead of writing `C4/8`, you put notes on rows, and the space after a note is its length.
-
-```
-/> tracker /groove.song
-```
-
-```
- TRACKER groove.song*  T120  O4  +1  row 5
-    1 PLS7 2 TRI7 3 SQ7  4 SQ7
-  1  C4     K      .      .
-  2                              <- empty: C4 keeps sounding
-  3         HH
-  4
-  5  E4     SN     .      .
-  ...
-```
-
-- **One row = one sixteenth.** 4 rows = a beat, 16 rows = a bar. Yellow row numbers mark each bar.
-- **Notes:** type `a`–`g` (at the octave `O` shown at the top). `#` sharpens, and `+`/`-` change octave. Each note is previewed as you type it.
-- **Drums:** `k` kick, `s` snare, `h` hat, `o` open hat, `p` clap, `t`/`l` toms, `y` crash.
-- **Length:** an empty cell holds the note above it; `r` puts a note off (`---`) to stop it.
-- **Step:** after each note the cursor moves down by the step shown as `+1`. Press `n` for 2, 4 or 8, which is handy for typing quarter notes or a kick on every beat.
-- **The channel header** (`1 PLS7`) is the instrument and volume. Press `i` to change the instrument and `[` `]` for volume; `{` `}` change the tempo.
-- **Ctrl+D** copies the current bar into the next one. It's the quickest way to build a song: write one bar, copy it, change a few notes.
-- **Enter** plays from the current bar, **F5** plays everything, and **break** stops.
-- **Ctrl+S** saves an ordinary `.song` file (one line per bar per channel), so you can open it in `edit` and add effects by hand. **Ctrl+W** saves and renders `groove.wav` too.
-
-The tracker opens any song whose notes fit the sixteenth-note grid, including all the bundled ones. `tracker /calcide/songs/sunrise.song` shows the tutorial song as a grid. Slides, effects and tempo changes aren't kept in the grid; you're warned when a song has them.
-
-A 4-bar beat to start with, keystroke by keystroke:
-
-1. `tracker /mybeat.song`, then move to channel 4 with Tab Tab Tab.
-2. Press `n` twice so the step is `+4` (one beat), then `k` `s` `k` `s` for kick, snare, kick, snare: one bar.
-3. Press Home to go back to row 1, `n` until the step is `+2`, and Tab to wrap round to channel 1. Type a riff: `c c e g c e g e` (eight eighth notes).
-4. Ctrl+D three times copies the bar to bars 2, 3 and 4. Press F5 to listen and Ctrl+S to save.
 
 ---
 
@@ -502,7 +460,7 @@ A 4-bar beat to start with, keystroke by keystroke:
 Add `-o FILE.wav` to any `play` command to render it to the SD card instead of the speakers. It renders much faster than real time:
 
 ```
-/> play /calcide/songs/lavalamp.song -o /lavalamp.wav
+/> play /bin/pkg/songs/lavalamp.song -o /lavalamp.wav
 rendering to /lavalamp.wav...
 /lavalamp.wav: 1280044 bytes, 80.0 s
 /> play -o /laser.wav T600 ISQ C7~C4/4
@@ -516,7 +474,7 @@ The files are 8-bit mono, 16 kHz, so every computer and phone can play them. To 
 python3 tools/calcxfer.py /dev/ttyACM0 get /lavalamp.wav
 ```
 
-It works the other way too: `put mysong.song /calcide/songs/` sends a song you wrote on the PC. See [commands.md](commands.md#usb-file-transfer) for all of its commands.
+It works the other way too: `put mysong.song /bin/pkg/songs/` sends a song you wrote on the PC. See [commands.md](commands.md#usb-file-transfer) for all of its commands.
 
 ---
 
@@ -562,12 +520,12 @@ Ways to stay sane:
 
 | Problem | Cause and fix |
 |---|---|
-| `play: bad note 'X9'` | A token wasn't understood. Notes and commands are capitals (`C4`, `ISQ`, `SN`), and the octave goes before the length: `C4/8`, not `C/8 4`. |
+| `play: could not play that` | A token wasn't understood, or the file isn't there. Notes and commands are capitals (`C4`, `ISQ`, `SN`), and the octave goes before the length: `C4/8`, not `C/8 4`. |
 | A sharp disappears | `#` after a space starts a comment. Write `C#4` with no space before the `#`. |
 | Parts drift apart | A channel has the wrong number of beats in a bar. Count with the table above, or run `songcheck.py`. |
 | One part ends early | Its channel is shorter. Pad it with rests (`R/1`) or add the missing bars. |
 | The whole song is too fast or slow | Only the first `T` sets the starting tempo. Change the `T` line at the top of the file. |
-| `play()` returns -1 | The tune has an error, or the file doesn't exist. Check the path; bundled songs need `install`. |
+| `play()` returns -1 | The tune has an error, or the file doesn't exist. Check the path; the bundled songs need `pkg install songs`. |
 | No sound at all | Check `mute` and the volume (`set volume`). The shell's `beep` command is a quick test. |
 
 ---
@@ -591,7 +549,7 @@ REPEAT   [ ... ]x4   (nests; [ ] alone = twice)
 CHANNELS a | b | c | d   (up to 4)
 FILES    1: ... 4: lines, joined per channel; '# ' comments
 SHELL    play NOTES...   play FILE.song   play ... -o OUT.wav
-         wav FILE.wav    tracker FILE.song   xfer (USB to a PC)
+         play FILE.wav   (pkg install play songs)
 C        play("NOTES")   play("@/path.song")   play_wav("x.wav")
          play_to_wav("@/path.song", "/out.wav")
 ```

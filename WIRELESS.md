@@ -1,32 +1,28 @@
-# Wireless on the PicoCalc (CalcIDE 0.5)
+# Wireless on the PicoCalc (CalcIDE 1.0)
 
-CalcIDE can use Wi-Fi when the PicoCalc has a **Raspberry Pi Pico 2 W** in it. The 2W's RP2350 chip has a CYW43439 radio. With it you can:
+CalcIDE can use Wi-Fi when the PicoCalc has a **Raspberry Pi Pico 2 W** (RP2350) or, new in 1.0, a **Pico W** (RP2040). Both have a CYW43439 radio. With it you can:
 
 - join Wi-Fi networks, and save them on the SD card;
-- `ping` hosts;
 - download files with `wget`, over HTTP or HTTPS, including straight from GitHub;
-- open a **web file manager and IDE** (`httpd`): manage the SD card, and write, compile and run programs from any browser;
 - install programs with the **package manager** (`pkg`);
 - **update CalcIDE itself** over Wi-Fi (`update`);
 - keep the **date and time** from the network (`date`);
-- copy files with **wireless `xfer`**, using the same tool as USB transfer;
-- use the network from **your own C programs**: TCP, HTTPS, UDP, ping and HTTP downloads.
+- use the network from **your own C programs**: TCP clients and servers, HTTPS, UDP, ping and HTTP downloads;
+- `ping`, scans and a signal meter with the `wifitool` package.
 
-Only the RP2350 (Pico 2 W) has networking. The RP2040 builds, and the plain Pico 2 build, include the same commands, but they only say that the board has no Wi-Fi.
+1.0 removed the web file manager and IDE (`httpd`), wireless `xfer` and `share`. Server sockets stay, so a package can bring them back.
+
+Only the Pico 2 W and Pico W builds have networking. The plain Pico 2 and Pico builds include the same commands, but they only say that the board has no Wi-Fi. On the Pico W, with half the RAM, programs get less memory while Wi-Fi is on.
 
 ## Contents
 
 - [Getting started](#getting-started)
 - [The files in /bin/wireless](#the-files-in-binwireless)
 - [wifi: networks](#wifi-networks)
-- [ping](#ping)
 - [wget: downloads](#wget-downloads)
-- [httpd: the web file manager](#httpd-the-web-file-manager)
-- [The web IDE](#the-web-ide)
 - [pkg: packages](#pkg-packages)
 - [update: new firmware over Wi-Fi](#update-new-firmware-over-wi-fi)
 - [date: the network clock](#date-the-network-clock)
-- [xfer wifi: wireless file transfer](#xfer-wifi-wireless-file-transfer)
 - [Network packages](#network-packages)
 - [Networking from C](#networking-from-c)
 - [Security notes](#security-notes)
@@ -65,7 +61,6 @@ Everything wireless is kept on the SD card in `/bin/wireless/`. These are plain 
 | `net.cfg` | Settings, as `key = value` lines. Change them with `net set KEY VALUE`, or edit the file. |
 | `networks.cfg` | Saved Wi-Fi networks, one per line: `"name" "password"`. They are tried in this order, newest first. |
 | `certs.pem` | The root certificates HTTPS trusts. To trust another site, add its root certificate here as a PEM block. |
-| `httpd.html` | Optional. If this file exists, the web file manager serves it in place of the built-in page. |
 
 The settings in `net.cfg`:
 
@@ -75,8 +70,6 @@ The settings in `net.cfg`:
 | `download_limit` | `2048` | Speed limit for `wget`, `http_get` and `http_get_str`, in **KB per second**. `2048` is 2 MB/s; `0` means no limit. `wget --limit N` overrides it for one download. |
 | `timeout` | `15` | Seconds to wait for a server. |
 | `join_timeout` | `20` | Seconds to wait when joining Wi-Fi. |
-| `httpd_port` | `80` | Port for the web file manager. |
-| `xfer_port` | `7878` | Port for wireless `xfer`. |
 | `tls_verify` | `1` | Check HTTPS certificates against `certs.pem`. `0` turns checking off; only do that for your own servers. |
 | `ping_count` | `4` | Pings sent by `ping HOST`. |
 | `hostname` | `picocalc` | The name the PicoCalc gives the router. |
@@ -90,8 +83,6 @@ The settings in `net.cfg`:
 | `boot_join` | `0` | Join a saved network at power-on. |
 | `boot_clock` | `0` | Join Wi-Fi and set the clock at power-on. |
 | `boot_update` | `0` | At power-on, say when a newer CalcIDE is out (it never installs by itself). |
-| `share_port` | `7879` | The port `share` uses (UDP to find PicoCalcs, TCP to send). |
-| `httpd_pin` | | A fixed PIN for `httpd`, 4–7 digits. Empty means a new random PIN each time. |
 
 `net` on its own shows the settings. `net reload` re-reads the files after you've edited them, and `net defaults` puts every setting back to its default.
 
@@ -107,19 +98,7 @@ The settings in `net.cfg`:
 | `wifi forget NAME` | Deletes a saved network. |
 | `wifi off` | Disconnects. |
 
-`calcfetch` also shows a Wi-Fi line with your address.
-
-## ping
-
-```
-/> ping github.com
-PING github.com (140.82.121.3)
-reply from 140.82.121.3: seq=1 time=24 ms
-...
-4 sent, 4 received, 0% lost, 22/24/27 ms min/avg/max
-```
-
-`ping HOST -c N` sends N pings, and `-c 0` keeps going until you press a key. HOST can be a name or an address.
+`wifi` shows your address.
 
 ## wget: downloads
 
@@ -161,44 +140,6 @@ If a site says `certificate not trusted: unknown issuer`, add its root certifica
 
 Certificate **dates** are checked once the clock has been set (from the network, or with `date set`). Until then they're skipped, because the PicoCalc has no clock that keeps time while it's off. The chain and the host name are always checked. If a site says `certificate has expired` or `is not valid yet`, check the time with `date`.
 
-## httpd: the web file manager
-
-```
-/> httpd
-Web file manager and IDE are on. In a browser open
-  http://192.168.1.40/
-PIN: 482915
-Press any key here to stop.
-```
-
-Open that address in a browser on any phone, tablet or computer on the same network, then type the PIN. The page lets you:
-
-- browse folders;
-- **upload** files, either with the Upload button or by dragging files onto the page;
-- **download** a file by clicking its name;
-- **edit** text files (`.c`, `.h`, `.song`, `.txt`, `.md`, `.cfg`, …) in the browser, then Save (Ctrl+S works too);
-- make **new files** and **new folders**;
-- **rename** and **delete** files and folders (a folder is deleted with everything in it).
-
-The PicoCalc's screen shows each upload and change. Press any key on the PicoCalc to stop the server. `httpd 8080` uses another port; the usual one is `httpd_port`.
-
-**The status page** (0.64): `http://ADDRESS/status` shows the battery, uptime, clock, memory, SD card, Wi-Fi, the cron jobs (with when each runs next), the last notifications sent by `notify` and the end of the cron log. It refreshes itself every 10 seconds and asks for the same PIN. `/api/status` gives the same as JSON, for a script on a computer.
-
-## The web IDE
-
-In the file list, **Code** opens a `.c` file in the IDE, and **New file** starts a new program from a small template. The editor has line numbers. Tab inserts four spaces, and Enter keeps the indentation (one more level after `{`).
-
-| Button | Key | What it does |
-|---|---|---|
-| Save | Ctrl+S | Saves the file to the SD card. |
-| Compile | Ctrl+B | Saves, then compiles. The compiler's output appears in the panel below. On an error, the editor jumps to the line and marks its number in red. |
-| Run | Ctrl+Enter | Saves, compiles if needed, and runs the program **on the PicoCalc**. Graphics and colours show on the PicoCalc's screen. The text output also appears in the browser. |
-| Stop | | Stops the running program, the same as the break key. |
-
-While a program runs, type into the box under the output and press Enter to send a line to it, as if typed on the PicoCalc. The PicoCalc's own keyboard works too. The output panel follows the program until it ends and shows its exit code. `.cbc` files have a **Run** button in the file list.
-
-While a program runs, only the IDE's output, input and Stop requests work; file changes wait until it ends. The browser keeps at most the last 16 KB of output.
-
 ## pkg: packages
 
 Packages are programs, with any data files they need, that CalcIDE downloads and installs for you.
@@ -223,10 +164,10 @@ installing snake 1.0
 | `pkg list` | All packages. `*` = installed, `^` = a newer version is available. |
 | `pkg installed` | The installed packages with their sizes (works offline). |
 | `pkg search WORD`, `pkg info NAME` | Search names and descriptions; show one package. |
-| `pkg install NAME...` | Install (and anything it needs). Files go to `/pkg/NAME/`. The main program is compiled to `/bin/NAME.cbc`, so its name works as a command. |
+| `pkg install NAME...` | Install (and anything it needs). Files are staged in `/home/downloads/pkg/NAME`, then go to `/bin/pkg/NAME`. The main program is compiled to `/bin/pkg/NAME/NAME.cbc`, so its name works as a command. |
 | `pkg remove [-y] NAME...` | Uninstall. Asks `[y/N]` first unless `-y`. |
-| `pkg update` | Download the package list again, and show which installed packages have new versions. |
-| `pkg upgrade [NAME]` | Install the new versions. |
+| `pkg refresh` | Download the package list again. |
+| `pkg update [NAME]` | Install the new versions (`upgrade` is the same). |
 
 The list is kept in `/bin/pkg/index.txt`, and what's installed in `/bin/pkg/installed.txt`. Packages come from the [`pkg/` folder of the CalcIDE repository](pkg/). To use another repository, `net set pkg_repo gh:USER/REPO/FOLDER` (or an `https://` address). [pkg/README.md](pkg/README.md) explains how to make a package.
 
@@ -271,43 +212,6 @@ Wed 2026-12-02 20:30:21 UTC-5
 `date sync` asks again now. `date set 2026-12-03 14:05` sets the time by hand, and works offline and on boards without Wi-Fi. `date utc` shows UTC and Unix seconds. Time zones are `-12` to `+14` hours, with `:30` or `:45` where needed. The daylight saving rules are `us` (second Sunday of March to first Sunday of November) and `eu` (last Sunday of March to last Sunday of October).
 
 Once the time is known, files on the SD card get real dates, and HTTPS checks certificate dates. In C, `time(0)` gives Unix time, `date_now(v)` gives the local date and time, and `date_str(buf)` gives it as text. `pkg install bigclock` shows a big clock.
-
-## xfer wifi: wireless file transfer
-
-`xfer wifi` runs the same file server as USB `xfer`, but over Wi-Fi:
-
-```
-/> xfer wifi
-Wireless file transfer is on.
-  address  192.168.1.40:7878
-  PIN      731002
-```
-
-On the PC, use `tools/calcxfer.py` exactly as for USB, but give it `wifi:ADDRESS` as the port:
-
-```
-python3 tools/calcxfer.py wifi:192.168.1.40 ls /
-python3 tools/calcxfer.py --pin 731002 wifi:192.168.1.40 put game.c /code/ get /notes.txt
-```
-
-It asks for the PIN, unless you give it with `--pin` or the `CALCXFER_PIN` environment variable. Over Wi-Fi it needs nothing extra on the PC; pyserial is only needed for USB on Windows. One PC is served at a time; when it disconnects, another can connect. Press any key on the PicoCalc to stop.
-
-## share: files between PicoCalcs
-
-```
-/> share receive                    (on the PicoCalc that gets the file)
-Waiting as picocalc (192.168.1.7). On the other PicoCalc:
-  share FILE
-Esc stops.
-
-/> share game.c                     (on the one that sends it)
-looking for PicoCalcs waiting with 'share receive'...
-waiting for picocalc to accept game.c...
-[####################] 2210/2210
-sent game.c to picocalc
-```
-
-The sender finds receivers with a broadcast on the local network; if there are several, it asks which. `share FILE HOST` sends to a given name or address. The receiver always asks `Accept? (y/n)` first, and saves the file in `/files/shared` (never over an existing file). The transfer is not encrypted, so use it on networks you trust.
 
 ## Network packages
 
@@ -365,7 +269,7 @@ int main() {
 }
 ```
 
-Two examples are included; `install` copies them:
+Two examples are in the `examples` package (`pkg install examples`):
 
 - **`examples/netfetch.c`** fetches a page with `http_get_str`, sends a request by hand with `tls_connect` and `net_puts`/`net_gets`, and pings.
 - **`examples/chatserver.c`** is a chat server. Connect with `telnet ADDRESS 2323` (or `nc`) from a PC and type to each other.
@@ -375,12 +279,8 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
 ## Security notes
 
 - **Wi-Fi passwords are stored as plain text** in `/bin/wireless/networks.cfg`. Anyone with your SD card can read them. Use `wifi join NAME PASS --nosave` on networks you don't want stored.
-- **`httpd` and `xfer wifi` are off unless you start them**, and they stop when you press a key.
-- **The web IDE runs programs on the PicoCalc**, so anyone with the PIN can run code there. It is the same PIN as the file manager, which can already change every file.
 - **Packages are programs from the internet.** `pkg` installs from `pkg_repo` only (by default, this project's repository, over HTTPS). Only point `pkg_repo` at repositories you trust.
-- **`update` checks** that the firmware matches the size and SHA-256 in `latest.txt`, which comes over HTTPS from `update_url`. It also refuses files built for another chip, and SD-launcher images on the `.uf2` build.
-- **Every session gets a new random 6-digit PIN**, shown only on the PicoCalc's screen. Wrong PINs slow down further guesses.
-- **Their traffic is plain HTTP and TCP**: the PIN and your files are not encrypted on the network. Use them on networks you trust, such as your home network, not public Wi-Fi.
+- **`update` checks** that the firmware matches the size and SHA-256 in `latest.txt`, which comes over HTTPS from `update_url`. It also refuses files built for another chip.
 - **`tls_verify 0`** turns off HTTPS certificate checks for every download. Leave it on unless you're testing your own server.
 
 ## Limits
@@ -391,33 +291,24 @@ On the Pico 2 W a program's memory leaves 96 KB free for the network: HTTPS need
   - IPv4 only.
 - **Connections:** at most 8 open at once, shared by everything.
 - **Transfers:**
-  - The web file manager and `xfer wifi` serve one connection at a time.
   - `wget` handles plain and chunked replies, but not compressed ones (it asks servers not to compress).
 - **Speed:** downloads are capped at 2 MB/s by default (`download_limit`). In practice the radio and SD card manage less than that, usually 300 KB/s–1 MB/s.
 
-## Testing on a real Pico 2 W: checklist
+## Testing on a real Pico 2 W or Pico W: checklist
 
-CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. When you test on your 2W, please go through this list and report anything that fails, with what the screen said:
+CalcIDE's networking is tested on the PC build, against real sockets and local web servers. The radio layer (`platform/picocalc/net_cyw43.c`) only runs on real hardware. Please go through this list and report anything that fails, with what the screen said:
 
-1. Flash `calcide-0.66-rp2350w.uf2`. `calcfetch` should show `Wi-Fi: off`, and `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
+1. Flash `calcide-1.0-rp2350w.uf2` (or `-rp2040w.uf2` on a Pico W). `/bin/wireless/` should contain `net.cfg` and `certs.pem`.
 2. `wifi scan`: your network should be listed.
-3. `wifi join NAME`: type the password. You should see your address. Check that `cat /bin/wireless/networks.cfg` shows the network.
+3. `wifi join NAME`: type the password. You should see your address. `cat /bin/wireless/networks.cfg` should show the network.
 4. `wifi join NAME wrongpassword --nosave`: this should say "wrong Wi-Fi password".
-5. `ping 1.1.1.1` and `ping github.com`: replies should come back.
-6. `wget gh:INSCCOIN/Calc-ide/README.md`, then `more README.md`. This checks HTTPS and certificates.
-7. `wget http://example.com/ -`: the page should be printed on the screen.
-8. Something bigger: `wget gh:INSCCOIN/Calc-ide/cc/cc.c big.c` (135 KB). Watch the speed. Then run it again and press Ctrl+C partway through: it should stop and leave no `.part` file.
-9. `httpd`: open the address on your phone, type the PIN, then upload a file, edit a `.c` file, rename one, delete one, and make a folder.
-10. `xfer wifi`, and from the PC: `python3 tools/calcxfer.py wifi:ADDRESS put somefile.c /`, then `get`.
-11. `run /calcide/examples/netfetch.c` (after `install`).
-12. `run /calcide/examples/chatserver.c`, then `telnet ADDRESS 2323` from a PC.
-13. `wifi off`, then `wget gh:INSCCOIN/Calc-ide/README.md` again: it should join a saved network by itself.
-14. Reboot, and repeat 5: the saved network should be joined automatically.
-
-New in 0.5:
-
-15. After `wifi join`: `date` should show the right time in UTC. Then `date zone -5 us` (or your zone): the local time should be right.
-16. `pkg list`, then `pkg install snake`, then `snake`. Then `pkg installed` (sizes), and `pkg remove snake` (answer `y`).
-17. `pkg install weather`, then `weather` and `weather London`.
-18. `httpd`, then in the browser: **New file** `test.c`, **Run**. You should see "Hello from the PicoCalc!" in the browser. Then put an error in it and **Compile**: the line should be marked. After `pkg install rpn`, open `/pkg/rpn/rpn.c` in the browser, press **Run**, and type `3 4 +` into the input box.
-19. `update check`: it should say you have the newest version. Once 0.5 is on GitHub's default branch, this reads `dist/latest.txt` there.
+5. `wget gh:INSCCOIN/Calc-ide/README.md`, then `more README.md`. This checks HTTPS and certificates.
+6. `wget http://example.com/ -`: the page should be printed on the screen.
+7. Something bigger: `wget gh:INSCCOIN/Calc-ide/cc/cc.c big.c`. Then run it again and press Ctrl+C partway through: it should stop and leave no `.part` file.
+8. `date`: the right time in UTC. Then `date zone -5 us` (or your zone).
+9. `pkg refresh`, `pkg list`, `pkg install snake`, `snake`, `pkg installed`, `pkg remove snake`.
+10. `pkg install wifitool`, then `wifitool doctor` and `wifitool ping`.
+11. `pkg install examples`, then `run /bin/pkg/examples/netfetch.c` and `run /bin/pkg/examples/chatserver.c` (then `telnet ADDRESS 2323` from a PC).
+12. `wifi off`, then `wget gh:INSCCOIN/Calc-ide/README.md` again: it should join a saved network by itself.
+13. Reboot: the saved network should be joined automatically.
+14. `update check`: it should say you have the newest version.

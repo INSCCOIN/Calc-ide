@@ -1,5 +1,5 @@
-/* netcmds.c - the wireless shell commands: wifi, net, ping, wget.
- * (httpd is in httpd.c, `xfer wifi` in xfer.c.) */
+/* netcmds.c - the wireless shell commands: wifi, net, wget.
+ */
 #include <stdint.h>
 #include "netcmds.h"
 #include "net.h"

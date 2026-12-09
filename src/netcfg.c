@@ -19,9 +19,6 @@ static void defaults(void)
     g_net.download_limit = 2048;    /* 2 MB/s */
     g_net.timeout = 15;
     g_net.join_timeout = 20;
-    g_net.httpd_port = 80;
-    g_net.xfer_port = 7878;
-    g_net.share_port = 7879;
     g_net.tls_verify = 1;
     g_net.ping_count = 4;
     strcpy(g_net.hostname, "picocalc");
@@ -39,9 +36,6 @@ static struct { const char *key; int *i; char *s; int cap; const char *help; } k
     {"download_limit", &g_net.download_limit, 0, 0, "wget speed limit in KB/s, 0 = none (2048 = 2 MB/s)"},
     {"timeout", &g_net.timeout, 0, 0, "seconds to wait for a server"},
     {"join_timeout", &g_net.join_timeout, 0, 0, "seconds to wait when joining Wi-Fi"},
-    {"httpd_port", &g_net.httpd_port, 0, 0, "web file manager port"},
-    {"xfer_port", &g_net.xfer_port, 0, 0, "wireless xfer port"},
-    {"share_port", &g_net.share_port, 0, 0, "share port (UDP and TCP)"},
     {"tls_verify", &g_net.tls_verify, 0, 0, "check HTTPS certificates against certs.pem (1/0)"},
     {"ping_count", &g_net.ping_count, 0, 0, "pings sent by `ping HOST`"},
     {"hostname", 0, g_net.hostname, sizeof g_net.hostname, "name shown to the router"},
@@ -55,7 +49,6 @@ static struct { const char *key; int *i; char *s; int cap; const char *help; } k
     {"boot_join", &g_net.boot_join, 0, 0, "join a saved Wi-Fi network at power-on (1/0)"},
     {"boot_clock", &g_net.boot_clock, 0, 0, "set the clock from the network at power-on (1/0)"},
     {"boot_update", &g_net.boot_update, 0, 0, "look for new firmware at power-on; never installs (1/0)"},
-    {"httpd_pin", 0, g_net.httpd_pin, sizeof g_net.httpd_pin, "fixed web IDE PIN, 4-7 digits (empty = new each time)"},
 };
 #define NKEYS ((int)(sizeof keys / sizeof keys[0]))
 
@@ -74,11 +67,6 @@ int netcfg_set(const char *key, const char *val)
     for (i = 0; i < NKEYS; i++) {
         if (strcmp(key, keys[i].key)) continue;
         if (!strcmp(key, "timezone")) { int m; if (!wc_parse_zone(val, &m)) return -1; }
-        if (!strcmp(key, "httpd_pin") && *val) {
-            const char *c;
-            if (strlen(val) < 4 || strlen(val) > 7) return -1;
-            for (c = val; *c; c++) if (*c < '0' || *c > '9') return -1;
-        }
         if (keys[i].i) *keys[i].i = atoi(val);
         else snprintf(keys[i].s, (size_t)keys[i].cap, "%s", val);
         netcfg_apply();
@@ -92,7 +80,6 @@ int netcfg_key(int i, char *out, int cap)
 {
     char v[100];
     if (i < 0 || i >= NKEYS) return 0;
-    if (!strcmp(keys[i].key, "httpd_port") || !strcmp(keys[i].key, "share_port") || !strcmp(keys[i].key, "httpd_pin")) v[0] = 0;
     netcfg_get(keys[i].key, v, sizeof v);
     snprintf(out, (size_t)cap, "%s\t%s\tnet\t%s", keys[i].key, v, keys[i].help);
     return 1;

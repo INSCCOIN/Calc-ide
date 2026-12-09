@@ -1,6 +1,6 @@
 # CalcIDE packages
 
-**Packages here:** basic, bigclock, blocks, browse, calendar, db, ha, hexedit, mail, maze, mines, mqtt, notes, notify, rpn, rss, snake, theme-forest, theme-ocean, theme-sunset, timer, toolbox, ui, units, unzip, vault, weather, worldclock, zip. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+**Packages here:** basic, benchpkg, bigclock, blocks, browse, c, calendar, ccsrc, classic, db, examples, fm, fmt, game, ha, hexedit, mail, maze, mines, mqtt, notes, notify, play, rpn, rss, settings, snake, songs, theme, theme-forest, theme-ocean, theme-sunset, timer, toolbox, top, ui, units, unzip, weather, wifitool, worldclock, xfer, zip. `classic` installs what CalcIDE 0.66 had built in. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
 
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.
@@ -27,9 +27,9 @@ pkg/
    data: saves.txt
    ```
 
-   - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/NAME.cbc`, so typing `NAME` runs it.
+   - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/pkg/NAME/NAME.cbc`, listed in `/bin/pkg/commands.txt`, so typing `NAME` runs it.
    - `needs:` (optional): packages to install first, separated by spaces.
-   - `data:` (optional): files that belong to the user once installed (up to 4, separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
+   - `data:` (optional): files that belong to the user once installed (separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
 4. Check that it compiles on the PC build:
 
    ```bash
@@ -50,7 +50,7 @@ pkg/
 Besides a program, a package can bring:
 
 - **A library.** Every `NAME.h` in the package is copied to `/include`, so any program can `#include <NAME.h>`. A package that uses it says `needs: NAME`. See [`ui`](ui/), [`notify`](notify/), [`db`](db/) and [`zip`](zip/).
-- **Scripts.** Every `NAME.sh` in the package is copied to `/bin`, so typing `NAME` runs it. See [`toolbox`](toolbox/).
+- **Scripts.** Every `NAME.sh` in the package becomes a command, so typing `NAME` runs it. See [`toolbox`](toolbox/).
 - **A settings page.** A `settings.txt` adds a page called *Package: NAME* to the `settings` app. One setting a line:
 
   ```
@@ -63,13 +63,13 @@ Besides a program, a package can bring:
   ```
 
   Values are saved in `/bin/settings/NAME.cfg` as `key value` lines. A C program reads that file itself (see [`mqtt`](mqtt/mqtt.c)); a script uses `setting NAME KEY`, which gives the default from `settings.txt` until the value is changed.
-- **Themes.** Every `NAME.theme` is copied to `/bin/themes`, and `theme NAME` (or the *Theme* line in `settings display`) uses it. A theme is `key = colour` lines for the colour settings only: `fg`, `bg`, `editor_fg`, `editor_bg`, `status_fg`, `status_bg` and the `*_color` keys. See [`theme-ocean`](theme-ocean/).
+- **Themes.** Every `NAME.theme` is copied to `/bin/themes`, and `theme NAME` (the `theme` package; say `needs: theme`) applies it. A theme is `key = colour` lines for the colour settings only: `fg`, `bg`, `editor_fg`, `editor_bg`, `status_fg`, `status_bg` and the `*_color` keys. See [`theme-ocean`](theme-ocean/).
 
-`pkg remove` deletes the scripts and themes again (a package's settings file stays, in case it comes back).
+`pkg remove` deletes the package's commands and themes again (a package's settings file stays, in case it comes back).
 
 ## On the PicoCalc
 
-The files are installed in `/pkg/NAME/`. A program can open them there, for example `fopen("/pkg/NAME/words.txt", "r")`. To publish a new version, change the files, raise `version:` and rebuild the index. `pkg upgrade` then installs it.
+The files are staged in `/home/downloads/pkg/NAME` and installed in `/bin/pkg/NAME/`. A program can open them there, for example `fopen("/bin/pkg/NAME/words.txt", "r")`. A folder on the SD card's `/packages` (or anywhere: `pkg install /path/folder`) installs without Wi-Fi. To publish a new version, change the files, raise `version:` and rebuild the index. `pkg update` then installs it.
 
 ## Your first package
 
@@ -117,7 +117,7 @@ Things worth knowing:
   and `cursor(1)` before it returns, so the shell looks normal afterwards.
 - Leave the last screen column of the bottom row empty: writing there
   scrolls the screen.
-- Keep data with the package in `/pkg/dice/`, or small values (a best score)
+- Keep data with the package in `/bin/pkg/dice/`, or small values (a best score)
   in the page file with `pf_write("dice/best", &best, 4)`.
 
 ### 2. Try it
@@ -179,7 +179,7 @@ PicoCalc at it: `net set pkg_repo http://YOUR-PC:8000/pkg`.
 
 Change the files, raise `version:` (1.0 to 1.1), run
 `tools/make_pkg_index.py` again and push. `pkg update` then shows
-`dice 1.0 -> 1.1`, and `pkg upgrade` installs it.
+`dice 1.0 -> 1.1` and installs it.
 
 ### Your own repository
 
