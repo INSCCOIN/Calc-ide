@@ -5,9 +5,9 @@ set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
 V=1.0
-NOTES="lean core, 1.6x faster VM, faster compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card."
+NOTES="lean core, faster VM and compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card."
 # longer notes, shown by update before it downloads ("note" lines)
-MORE="- the VM runs from RAM and is about 1.6x faster; the compiler about 1.3x
+MORE="- the VM runs from RAM; programs run 1.2x to 1.6x fewer VM instructions (1.6x when the compiler compiles itself)
 - the firmware is about 300 KB smaller and leaves more RAM free
 - settings, fm, top, fmt, c, xfer, play, themes and examples are packages: pkg install classic
 - packages live in /bin/pkg/NAME; their commands work at once and go when removed
