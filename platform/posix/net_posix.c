@@ -74,6 +74,7 @@ static int wait_fd(int fd, short ev, int timeout_ms)
 }
 
 int net_supported(void) { return 1; }
+void net_reclock(void) {}
 
 int net_wifi_scan(net_ap *out, int max, int timeout_ms)
 {

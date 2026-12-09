@@ -32,6 +32,7 @@ enum {
 #define NET_MAX_SOCKS 8
 
 int  net_supported(void);           /* 1 if this build has networking */
+void net_reclock(void);             /* the CPU clock changed: re-time the radio */
 const char *net_strerror(int e);
 
 /* Wi-Fi */

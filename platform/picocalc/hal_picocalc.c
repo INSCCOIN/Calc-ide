@@ -13,6 +13,7 @@
 #include "config.h"
 #include "shell.h"
 #include "console.h"
+#include "net.h"
 
 #include "pico/stdlib.h"
 #include "pico/bootrom.h"
@@ -363,6 +364,7 @@ int hal_set_cpu_mhz(int mhz)
     lcd_reclock();
     sd_reclock();
     kbd_reclock();
+    net_reclock();
     return 1;
 }
 

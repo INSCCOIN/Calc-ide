@@ -3,6 +3,7 @@
 #include "net.h"
 
 int net_supported(void) { return 0; }
+void net_reclock(void) {}
 int net_wifi_scan(net_ap *out, int max, int timeout_ms) { (void)out; (void)max; (void)timeout_ms; return NET_ENOTSUP; }
 int net_wifi_join(const char *ssid, const char *pass, int timeout_ms) { (void)ssid; (void)pass; (void)timeout_ms; return NET_ENOTSUP; }
 void net_wifi_leave(void) {}

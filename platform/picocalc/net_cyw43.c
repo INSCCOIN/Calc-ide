@@ -13,6 +13,8 @@
 #include "pico/time.h"
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
+#include "hardware/pio.h"
+#include "cyw43_internal.h"
 #include "pico/cyw43_driver.h"
 #include "pico/lwip_nosys.h"
 #include "console.h"
@@ -60,10 +62,40 @@ static char joined[33];             /* the network we are on */
 static void catch_faults(void);
 static void clear_gpio_irqs(void);
 
+/* The SDK's PIO SPI program (spi_gap01_sample0) is timed for a fast bus:
+ * the radio answers at 37.5 MHz (clk_sys / (2 * divider)) and not at half
+ * that, nor at 75 MHz. So the divider follows clk_sys: 2 at 150 MHz, 4 at
+ * 300 MHz, a fraction in between. net_reclock() is called on every speed
+ * change and re-times a running radio too. */
+#define RADIO_SPI_HZ 37500000u
+typedef struct { PIO pio; uint pio_offset; uint pio_sm; } bus_head;   /* the start of the SDK's bus_data_t */
+static uint32_t div256;
+
+static void radio_div(uint32_t *d)
+{
+    uint64_t hz = clock_get_hz(clk_sys);
+    uint32_t v = (uint32_t)((hz * 256u + 2u * RADIO_SPI_HZ - 1u) / (2u * RADIO_SPI_HZ));  /* round up: never faster */
+    *d = v < 256 ? 256 : v;
+}
+
+void net_reclock(void)
+{
+    radio_div(&div256);
+    cyw43_set_pio_clkdiv_int_frac8(div256 >> 8, (uint8_t)(div256 & 255));
+    cyw43_int_t *ll = (cyw43_int_t *)&cyw43_state.cyw43_ll;
+    if (ll->bus_data) {
+        bus_head *b = (bus_head *)ll->bus_data;
+        LOCK();
+        pio_sm_set_clkdiv_int_frac8(b->pio, b->pio_sm, div256 >> 8, (uint8_t)(div256 & 255));
+        UNLOCK();
+    }
+}
+
 static int start(void)
 {
     if (started) return 1;
     if (start_failed) return 0;
+    net_reclock();
     catch_faults();
     clear_gpio_irqs();
     __asm volatile("cpsie i" : : : "memory");      /* see main() */
@@ -761,8 +793,10 @@ void net_diag(void (*log)(const char *fmt, ...))
             (primask & 1) ? "OFF (fixing now)" : "on");
     }
     __asm volatile("cpsie i" : : : "memory");
-    log("clk_sys %u MHz, radio SPI divider %d (SPI %u MHz)", (unsigned)(clock_get_hz(clk_sys) / 1000000),
-        CYW43_PIO_CLOCK_DIV_INT, (unsigned)(clock_get_hz(clk_sys) / 2000000 / CYW43_PIO_CLOCK_DIV_INT));
+    net_reclock();
+    log("clk_sys %u MHz, radio SPI divider %u.%02u (SPI %u MHz)", (unsigned)(clock_get_hz(clk_sys) / 1000000),
+        (unsigned)(div256 >> 8), (unsigned)((div256 & 255) * 100 / 256),
+        (unsigned)((uint64_t)clock_get_hz(clk_sys) * 128 / div256 / 1000000));
     log("pins: GP23 %d  GP24 %d  GP25 %d  GP29 %d   GP24 pulls: up %d down %d", gpio_get(23), gpio_get(24),
         gpio_get(25), gpio_get(29), gpio_is_pulled_up(24), gpio_is_pulled_down(24));
     if (!started) {
