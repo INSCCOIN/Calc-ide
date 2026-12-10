@@ -9,7 +9,7 @@ note - new built-ins for packages: system, exec_after, conf_key, usb_read/write,
 note - Pico W (RP2040 + Wi-Fi) is supported
 note - encryption, learn, httpd, share, make and the SD boot builds are gone
 note - 1.0 wants a fresh flash and a freshly formatted SD card
-file rp2350w calcide-1.0-rp2350w.bin 787000 b1b0dc46c51de2e4b6416b756f5c5e10ed9e538a6e398a092d7fa8e5b5911341
-file rp2350 calcide-1.0-rp2350.bin 379968 1bbdc8cd5f263f61b00d25b52d6be3b1154958122755be3b25c924aa5d4a8c5c
-file rp2040w calcide-1.0-rp2040w.bin 808364 03357e1809be3fabd086e7762c4e4e38af954c2845cb0bb593a1522b99315b6a
-file rp2040 calcide-1.0-rp2040.bin 391884 44cf58cbc6badbf0814361e5a52273c225fd76ce7acd1458319e18abc12139f6
+file rp2350w calcide-1.0-rp2350w.bin 787280 fb0ea009e90232c27dbe5024a84038447fea4bf72b84870d530d41e25c4ba7a6
+file rp2350 calcide-1.0-rp2350.bin 379984 c44d47d36bdd8b783dc52d205c36220bc60a000aa8b8643b6a33952fdd65066b
+file rp2040w calcide-1.0-rp2040w.bin 808588 46d0dafb54ad4571edfd31b1dfef5fc796b2e48fbff03f62ae87b09d47d3bb7f
+file rp2040 calcide-1.0-rp2040.bin 391908 9498538f0808d22b9723036e25592c196413560deb8fd63b46509a089882cef6
