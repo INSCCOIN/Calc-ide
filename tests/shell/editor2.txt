@@ -1,0 +1,19 @@
+set auto_close 0
+edit /a.c
+foo foo foo
+bar foo
+foo
+baz
+ynacat /a.c
+edit /a.c
+/b.c
+hello b
+zzcat /b.c
+cat /a.c
+echo end
+----
+Replaced 3
+baz foo baz
+zzbaz foo baz
+hello b
+end

@@ -33,6 +33,7 @@ enum {
 
 int  net_supported(void);           /* 1 if this build has networking */
 void net_reclock(void);             /* the CPU clock changed: re-time the radio */
+uint32_t net_radio_khz(void);       /* the radio's SPI clock (0: no radio) */
 const char *net_strerror(int e);
 
 /* Wi-Fi */

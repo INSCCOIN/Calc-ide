@@ -74,6 +74,14 @@ static int read_secret(const char *prompt, char *out, int cap)
     return n;
 }
 
+static void clocks(void)
+{
+    uint32_t r = net_radio_khz();
+    con_printf("clocks:   CPU %d MHz", hal_cpu_khz() / 1000);
+    if (r) con_printf(", radio SPI %u.%u MHz", (unsigned)(r / 1000), (unsigned)(r % 1000 / 100));
+    con_puts("\n");
+}
+
 static void wifi_status(void)
 {
     char ssid[33], s[16];
@@ -81,6 +89,7 @@ static void wifi_status(void)
     int rssi;
     if (!net_wifi_info(ssid, &ip, &gw, &rssi)) {
         con_puts("Wi-Fi: not connected\n");
+        clocks();
         return;
     }
     con_printf("Wi-Fi:    %s\n", ssid);
@@ -89,6 +98,7 @@ static void wifi_status(void)
     if (gw) { net_ipstr(gw, s); con_printf("gateway:  %s\n", s); }
     con_printf("signal:   %d dBm %s\n", rssi, bars(rssi));
     con_printf("hostname: %s\n", g_net.hostname);
+    clocks();
 }
 
 static int wifi_scan(void)

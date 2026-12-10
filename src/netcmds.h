@@ -7,6 +7,7 @@ int  c_net(int argc, char **argv);
 int  c_wget(int argc, char **argv);
 int  c_date(int argc, char **argv);
 int  c_pkg(int argc, char **argv);
+int  pkg_hint(const char *cmd, char *pkgname, int cap);   /* a package that brings this command */
 int  c_update(int argc, char **argv);
 
 /* download src (a URL or gh:...) to path via path.part; 0 if it worked,

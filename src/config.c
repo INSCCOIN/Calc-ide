@@ -295,23 +295,39 @@ int conf_get(const char *key, char *out, int cap)
 
 /* the i-th setting as "KEY<TAB>VALUE<TAB>KIND" for the settings package;
  * KIND is "int LO HI", "color" or "text". 0 past the last one. */
+/* the i-th setting as "key<TAB>value<TAB>kind<TAB>default" */
 int conf_key(int i, char *out, int cap)
 {
     static const char *const texts[] = {"prompt", "home", "autoexec", "splash_image", "break_key", "script_path", "lock_pin", 0};
-    char v[100];
-    int n;
+    char v[100], d[100];
+    int n, r = 1;
+    Config *keep;
     for (n = 0; ikeys[n].key; n++) ;
     if (i < 0) return 0;
+    if (i >= n && !texts[i - n]) return 0;
+    if (!(keep = (Config *)malloc(sizeof(Config)))) return 0;
     if (i < n) {
-        if (ikeys[i].color) snprintf(out, (size_t)cap, "%s\t%s\tcolor", ikeys[i].key, conf_color_name(*ikeys[i].ip));
-        else snprintf(out, (size_t)cap, "%s\t%d\tint %d %d", ikeys[i].key, *ikeys[i].ip, ikeys[i].lo, ikeys[i].hi);
-        return 1;
+        int cur = *ikeys[i].ip, def;
+        *keep = g_conf;
+        conf_defaults();
+        def = *ikeys[i].ip;
+        g_conf = *keep;
+        if (ikeys[i].color) {
+            snprintf(d, sizeof d, "%s", conf_color_name(def));
+            snprintf(out, (size_t)cap, "%s\t%s\tcolor\t%s", ikeys[i].key, conf_color_name(cur), d);
+        } else snprintf(out, (size_t)cap, "%s\t%d\tint %d %d\t%d", ikeys[i].key, cur, ikeys[i].lo, ikeys[i].hi, def);
+    } else {
+        const char *k = texts[i - n];
+        conf_get(k, v, sizeof v);
+        *keep = g_conf;
+        conf_defaults();
+        if (!conf_get(k, d, sizeof d)) d[0] = 0;
+        g_conf = *keep;
+        if (!strcmp(k, "lock_pin")) d[0] = 0;
+        snprintf(out, (size_t)cap, "%s\t%s\ttext\t%s", k, v, d);
     }
-    i -= n;
-    if (!texts[i]) return 0;
-    conf_get(texts[i], v, sizeof v);
-    snprintf(out, (size_t)cap, "%s\t%s\ttext", texts[i], v);
-    return 1;
+    free(keep);
+    return r;
 }
 
 static void emit(char **p, char *end, const char *fmt, ...)

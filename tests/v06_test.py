@@ -86,6 +86,13 @@ def test_settings(work):
     out = run(sd, "set width 64\npkg install settings\nsettings\n\x1b").replace("\r", "")
     check("settings: set saves to /bin/settings", "width = 64" in open(new).read(), out)
     check("settings app opens", "Display" in out or "display" in out, out[-600:])
+    # 1.1: arrows change a colour, H explains, R puts the default back, D resets a section
+    out = run(sd, "settings colours\n\xb7\xb7hx\x1b\n").replace("\r", "")
+    check("settings: Right steps a colour", "fg = lightred" in open(new).read(), out[-600:])
+    check("settings: H shows help and the default", "the shell's text colour" in out and "default: lightgray" in out, out[-900:])
+    out = run(sd, "settings colours\nr\x1b\nset tabsize 8\nsettings editor\ndy\x1b\n").replace("\r", "")
+    conf = open(new).read()
+    check("settings: R resets one, D a section", "fg = lightgray" in conf and "tabsize = 4" in conf, out[-900:])
 
 
 def test_rollback(work):
@@ -233,7 +240,7 @@ def test_062(work):
     check("script package: backup.sh and sysreport.sh run", "files to /bk" in out
           and os.path.exists(os.path.join(sd, "files", "report.txt")), out[-400:])
     g = grid_run(sd, "settings mqtt\n")
-    check("settings: a package page", "package mqtt" in g and "1883" in g, g[-900:])
+    check("settings: a package page", "Package: mqtt" in g and "1883" in g, g[-900:])
     run(sd, "pkg remove toolbox -y\npkg remove theme-ocean -y\n")
     check("pkg remove: takes its scripts and themes", not os.path.exists(os.path.join(sd, "bin", "pkg", "toolbox"))
           and not os.path.exists(os.path.join(sd, "bin", "themes", "ocean.theme")))

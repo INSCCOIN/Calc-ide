@@ -91,6 +91,13 @@ void net_reclock(void)
     }
 }
 
+uint32_t net_radio_khz(void)
+{
+    uint32_t d;
+    radio_div(&d);
+    return (uint32_t)((uint64_t)clock_get_hz(clk_sys) * 128u / d / 1000u);
+}
+
 static int start(void)
 {
     if (started) return 1;

@@ -326,6 +326,8 @@ static void write_commands(void)
     shell_pkg_commands_changed();
 }
 
+static int quiet;                /* no "no package list" message */
+
 static int fetch_index(int verbose)
 {
     char url[220], err[160];
@@ -364,18 +366,19 @@ static int open_index(int refresh)
             vfs_closedir(d);
         }
     }
-    if (!npk && !ninst) { con_puts("pkg: no package list (no Wi-Fi and no " PKG_LOCAL " folder)\n"); return 0; }
+    if (!npk && !ninst) { if (!quiet) con_puts("pkg: no package list (no Wi-Fi and no " PKG_LOCAL " folder)\n"); return 0; }
     return 1;
 }
 
 static void close_index(void) { free(pk); pk = 0; npk = pkcap = 0; free(inst); inst = 0; ninst = 0; }
 
 static int install_one(Pkg *p, int depth);
+static void suggest(const char *name);
 
 static int install_named(const char *name, int depth)
 {
     Pkg *p = find(name);
-    if (!p) { con_printf("pkg: no package called %s (pkg list shows them)\n", name); return 1; }
+    if (!p) { con_printf("pkg: no package called %s (pkg list shows them)\n", name); suggest(name); return 1; }
     return install_one(p, depth);
 }
 
@@ -567,7 +570,7 @@ static void info(const char *name)
 {
     Pkg *p = find(name);
     int i, k = db_find(name);
-    if (!p) { con_printf("pkg: no package called %s\n", name); return; }
+    if (!p) { con_printf("pkg: no package called %s\n", name); suggest(name); return; }
     con_printf("%s %s\n  %s\n", p->name, p->version, p->desc);
     con_puts("  files:");
     for (i = 0; i < p->nfiles; i++) con_printf(" %s", nth(p->files, i));
@@ -575,16 +578,167 @@ static void info(const char *name)
     if (p->nneeds) { con_puts("  needs:"); for (i = 0; i < p->nneeds; i++) con_printf(" %s", nth(p->needs, i)); con_puts("\n"); }
     if (p->run[0]) con_printf("  command: %s\n", p->name);
     if (p->local[0]) con_printf("  from: %s\n", p->local);
-    if (k >= 0) con_printf("  installed: %s in " PKG_DIR "/%s\n", inst[k].ver, p->name);
-    else con_puts("  not installed\n");
+    if (k >= 0) {
+        char d[VFS_PATH];
+        int files = 0;
+        uint32_t n;
+        snprintf(d, sizeof d, PKG_DIR "/%s", p->name);
+        n = du(d, &files);
+        con_printf("  installed: %s in %s, %d files, ", inst[k].ver, d, files);
+        show_size(n);
+        con_puts("\n");
+        if (version_newer(p->version, inst[k].ver)) con_printf("  update: %s -> %s (pkg update %s)\n", inst[k].ver, p->version, p->name);
+    } else con_puts("  not installed\n");
+    {   /* who needs it */
+        int j, any = 0;
+        for (i = 0; i < npk; i++)
+            for (j = 0; j < pk[i].nneeds; j++)
+                if (!strcmp(nth(pk[i].needs, j), name)) {
+                    con_printf("%s%s%s", any ? " " : "  needed by: ", pk[i].name, db_find(pk[i].name) >= 0 ? "*" : "");
+                    any = 1;
+                }
+        if (any) con_puts("  (* installed)\n");
+    }
 }
+
+/* the files an installed package put on the card */
+static void files_of(const char *name, const char *dir)
+{
+    void *d;
+    vdirent e;
+    char c[VFS_PATH];
+    if (!(d = vfs_opendir(dir))) return;
+    while (vfs_readdir(d, &e) == 1) {
+        if (!strcmp(e.name, ".") || !strcmp(e.name, "..")) continue;
+        snprintf(c, sizeof c, "%.150s/%.100s", dir, e.name);
+        if (e.isdir) { files_of(name, c); continue; }
+        show_size(e.size);
+        con_printf("  %s\n", c);
+        if (ends(e.name, ".h")) { con_puts("         "); con_printf("  /include/%s\n", e.name); }
+        if (ends(e.name, ".theme")) { con_puts("         "); con_printf("  /bin/themes/%s\n", e.name); }
+    }
+    vfs_closedir(d);
+}
+
+/* names close to a mistyped one: same start, contains it, or one letter off */
+static int near(const char *a, const char *b)
+{
+    size_t la = strlen(a), lb = strlen(b), i = 0, j = 0;
+    int miss = 0;
+    if (la >= 3 && (contains(b, a))) return 1;
+    if (la + 1 < lb || lb + 1 < la) return 0;
+    while (i < la && j < lb) {
+        if (tolower((unsigned char)a[i]) == tolower((unsigned char)b[j])) { i++; j++; continue; }
+        if (++miss > 1) return 0;
+        if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    return miss + (int)(la - i) + (int)(lb - j) <= 1;
+}
+
+static void suggest(const char *name)
+{
+    int i, any = 0;
+    for (i = 0; i < npk; i++)
+        if (near(name, pk[i].name)) { con_printf("%s%s", any ? ", " : "  did you mean: ", pk[i].name); any = 1; }
+    if (any) con_puts("?\n");
+}
+
+/* the shell asks this for an unknown command: a package that would bring it */
+int pkg_hint(const char *cmd, char *pkgname, int cap)
+{
+    int i, found = 0;
+    if (!vfs_mounted() || !valid_name(cmd)) return 0;
+    quiet = 1;
+    open_index(-1);
+    quiet = 0;
+    for (i = 0; i < npk && !found; i++)
+        if (!strcmp(pk[i].name, cmd) && db_find(cmd) < 0) { snprintf(pkgname, (size_t)cap, "%s", cmd); found = 1; }
+    close_index();
+    return found;
+}
+
+/* pkg new NAME: a package folder to start from */
+static int new_pkg(const char *name)
+{
+    char dir[VFS_PATH], path[VFS_PATH], buf[600];
+    int n;
+    if (!valid_name(name)) { con_puts("pkg: a name is letters, digits, - and _ (at most 31)\n"); return 1; }
+    if (!vfs_resolve(name, dir)) return 1;
+    if (vfs_stat(dir, 0, 0)) { con_printf("pkg: %s is already there\n", dir); return 1; }
+    if (!vfs_mkdirs(dir)) { con_printf("pkg: cannot make %s: %s\n", dir, vfs_error()); return 1; }
+    n = snprintf(buf, sizeof buf, "version: 1.0\ndesc: %s - say what it does here\nrun: %s.c\n"
+                 "# needs: other packages to install first\n# data: files that are the user's (kept on update)\n", name, name);
+    snprintf(path, sizeof path, "%.200s/pkg.txt", dir);
+    vfs_save(path, buf, n);
+    n = snprintf(buf, sizeof buf, "// %s - made with 'pkg new %s'\n#include <stdio.h>\n\n"
+                 "int main(int argc, char **argv)\n{\n    printf(\"Hello from %s!\\n\");\n    return 0;\n}\n", name, name, name);
+    snprintf(path, sizeof path, "%.200s/%s.c", dir, name);
+    vfs_save(path, buf, n);
+    con_printf("made %s:\n  pkg.txt     version, description, what to run\n  %s.c  the program\n", dir, name);
+    con_printf("edit them, then 'pkg check %s' and 'pkg install %s'\n", name, dir);
+    return 0;
+}
+
+/* pkg check FOLDER: does it make a valid package, and does it compile? */
+static int check_pkg(const char *arg)
+{
+    char dir[VFS_PATH], path[VFS_PATH], out[VFS_PATH];
+    Pkg p;
+    int isdir = 0, line, i, bad = 0;
+    if (!vfs_resolve(arg, dir) || !vfs_stat(dir, &isdir, 0) || !isdir) { con_printf("pkg: no folder %s\n", arg); return 1; }
+    if (!read_local(dir, &p)) { con_printf("pkg: %s has no pkg.txt (or a bad folder name)\n", dir); return 1; }
+    con_printf("%s %s: %s\n  %d file%s\n", p.name, p.version, p.desc[0] ? p.desc : "(no desc: line)", p.nfiles, p.nfiles == 1 ? "" : "s");
+    if (!p.desc[0]) bad = 1;
+    for (i = 0; i < p.nneeds; i++)
+        if (!find(nth(p.needs, i)) && db_find(nth(p.needs, i)) < 0) { con_printf("  needs %s: no such package\n", nth(p.needs, i)); bad = 1; }
+    if (p.run[0]) {
+        snprintf(path, sizeof path, "%.150s/%s", dir, p.run);
+        con_printf("  compiling %s: ", p.run);
+        con_flush();
+        if (shell_compile(path, out, &line) == 0) vfs_remove(out);
+        else bad = 1;
+    }
+    if (bad) con_puts("not ready yet\n");
+    else con_printf("ready: pkg install %s\n", dir);
+    return bad;
+}
+
 
 int c_pkg(int argc, char **argv)
 {
     const char *cmd = argc > 1 ? argv[1] : "help";
     int i, rc = 0;
     if (!vfs_mounted()) { con_puts("pkg: no SD card\n"); return 1; }
-    if (!strcmp(cmd, "refresh")) {
+    if (argc < 2) {                     /* a summary, then the usage */
+        int up = 0;
+        open_index(-1);
+        for (i = 0; i < ninst; i++) { Pkg *p = find(inst[i].name); if (p && version_newer(p->version, inst[i].ver)) up++; }
+        con_printf("%d packages, %d installed", npk, ninst);
+        if (up) con_printf(", %d with updates (pkg outdated)", up);
+        con_puts("\n");
+        close_index();
+    }
+    if (!strcmp(cmd, "new") && argc > 2) rc = new_pkg(argv[2]);
+    else if (!strcmp(cmd, "check") && argc > 2) {
+        open_index(-1);
+        rc = check_pkg(argv[2]);
+    } else if (!strcmp(cmd, "files") && argc > 2) {
+        char d[VFS_PATH];
+        load_db();
+        if (db_find(argv[2]) < 0) { con_printf("pkg: %s is not installed\n", argv[2]); rc = 1; }
+        else { snprintf(d, sizeof d, PKG_DIR "/%s", argv[2]); files_of(argv[2], d); }
+    } else if (!strcmp(cmd, "outdated")) {
+        int n = 0;
+        if (!open_index(argc > 2 && !strcmp(argv[2], "-r") ? 1 : 0)) return 1;
+        for (i = 0; i < ninst; i++) {
+            Pkg *p = find(inst[i].name);
+            if (p && version_newer(p->version, inst[i].ver)) { con_printf("%-12s %s -> %s\n", p->name, inst[i].ver, p->version); n++; }
+        }
+        con_puts(n ? "pkg update installs them\n" : "everything is up to date\n");
+    } else if (!strcmp(cmd, "reinstall") && argc > 2) {
+        if (!open_index(0)) return 1;
+        for (i = 2; i < argc && !rc; i++) rc = install_named(argv[i], 0);
+    } else if (!strcmp(cmd, "refresh")) {
         if (!open_index(1)) return 1;
         con_printf("%d packages\n", npk);
     } else if (!strcmp(cmd, "installed") || ((!strcmp(cmd, "list") || !strcmp(cmd, "ls")) && argc > 2 && !strcmp(argv[2], "-i"))) {
@@ -632,10 +786,11 @@ int c_pkg(int argc, char **argv)
         }
         if (!n && !rc) con_puts("everything is up to date\n");
     } else {
-        con_puts("usage: pkg list | search WORD | info NAME | installed\n"
-                 "       pkg install NAME... | install /path/to/folder\n"
-                 "       pkg update [NAME] | refresh\n"
-                 "       pkg remove [-y] NAME... | purge NAME (and its settings)\n");
+        con_puts("usage: pkg list | search WORD | info NAME | installed | files NAME\n"
+                 "       pkg install NAME... | install /path/to/folder | reinstall NAME\n"
+                 "       pkg update [NAME] | outdated [-r] | refresh\n"
+                 "       pkg remove [-y] NAME... | purge NAME (and its settings)\n"
+                 "       pkg new NAME (a package to start from) | check FOLDER\n");
         con_printf("installed in " PKG_DIR "; from %s or " PKG_LOCAL " on the SD card\n", g_net.pkg_repo);
         rc = argc > 1 && strcmp(cmd, "help");
     }

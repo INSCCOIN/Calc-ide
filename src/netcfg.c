@@ -78,10 +78,19 @@ int netcfg_set(const char *key, const char *val)
 /* the i-th wireless setting as "KEY<TAB>VALUE<TAB>net<TAB>HELP"; 0 past the end */
 int netcfg_key(int i, char *out, int cap)
 {
-    char v[100];
+    char v[100], d[100];
+    NetConf *keep;
     if (i < 0 || i >= NKEYS) return 0;
     netcfg_get(keys[i].key, v, sizeof v);
-    snprintf(out, (size_t)cap, "%s\t%s\tnet\t%s", keys[i].key, v, keys[i].help);
+    d[0] = 0;
+    if ((keep = (NetConf *)malloc(sizeof(NetConf)))) {     /* its default */
+        *keep = g_net;
+        defaults();
+        netcfg_get(keys[i].key, d, sizeof d);
+        g_net = *keep;
+        free(keep);
+    }
+    snprintf(out, (size_t)cap, "%s\t%s\tnet\t%s\t%s", keys[i].key, v, keys[i].help, d);
     return 1;
 }
 

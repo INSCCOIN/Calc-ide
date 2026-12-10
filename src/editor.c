@@ -14,6 +14,12 @@
  *   Ctrl+D  duplicate line   Ctrl+K  delete line   Ctrl+Z  undo last cut
  *   F9 / Ctrl+B  compile        F5 / Ctrl+R  compile and run
  *   Ctrl+O  open another file   F1  help   Esc / Ctrl+Q  quit
+ *   F4 / Ctrl+Y  find and replace (one at a time, or all)
+ *   F2 / Ctrl+P  split view: two files, one above the other
+ *   Ctrl+E  the other half of the split
+ *
+ * Split view: rows 1-14 are the top file, row 15 its status, rows 16-30
+ * the bottom file, row 31 its status. Each half shows its own tab.
  */
 #include "editor.h"
 #include "console.h"
@@ -26,9 +32,10 @@
 #include <stdio.h>
 #include <ctype.h>
 
-#define TOP_ROW   1
-#define TEXT_ROWS 30
 #define STAT_ROW  31
+/* the pane being drawn or edited: its first row, its text rows, its status row */
+static int TOP_ROW = 1, TEXT_ROWS = 30, PANE_STAT = 31;
+static int split, ap, pane_tab[2];   /* split view: the active pane, each pane's tab */
 
 typedef struct {
     char *buf;
@@ -305,7 +312,7 @@ static void scroll_to_cursor(void)
     if (vc >= E.left + tc) E.left = vc - tc + tc / 3;
 }
 
-static void draw_status(void)
+static void draw_status(int active)
 {
     char s[80], name[40];
     int cols = con_cols(), a = ATTR(g_conf.ed_status_fg, g_conf.ed_status_bg);
@@ -316,15 +323,17 @@ static void draw_status(void)
     if (E.msg[0]) snprintf(s, sizeof s, " %s", E.msg);
     else if (cols >= 64) snprintf(s, sizeof s, " %-22.22s Ln %-5d Col %-4d %6uKB free", name, ln, col, kb);
     else snprintf(s, sizeof s, " %-14.14s L%-4d C%-3d %4uK", name, ln, col, kb);
-    con_fill_rect(0, STAT_ROW, cols, 1, ' ', a);
-    con_text_at(0, STAT_ROW, s, a, cols);
+    if (split && !active) a = ATTR(g_conf.ed_lnum, g_conf.ed_bg);
+    if (split && active && !E.msg[0]) s[0] = '>';
+    con_fill_rect(0, PANE_STAT, cols, 1, ' ', a);
+    con_text_at(0, PANE_STAT, s, a, cols);
 }
 
 static void draw_hints(void)
 {
     int cols = con_cols(), a = ATTR(g_conf.ed_status_fg, g_conf.ed_status_bg);
     const char *h = cols >= 64
-        ? " ^S Save ^F Find ^G Goto ^X/^C/^V Line F9 Build F5 Run F1 Help ^Q Quit"
+        ? " ^S Save ^F Find F4 Replace F2 Split F9 Build F5 Run F1 Help ^Q Quit"
         : " ^S Save ^F Find F5 Run F1 Help ^Q Quit";
     con_fill_rect(0, 0, cols, 1, ' ', a);
     if (ntabs <= 1) {
@@ -356,7 +365,7 @@ static void draw_hints(void)
     }
 }
 
-static void draw(void)
+static void draw_pane(int active)
 {
     static uint8_t attrs[1024];
     int row, p = E.top, incom, g = gutter(), tc = text_cols();
@@ -366,7 +375,6 @@ static void draw(void)
     scroll_to_cursor();
     p = E.top;
     incom = g_conf.syntax ? comment_state_at(E.top) : 0;
-    draw_hints();
     for (row = 0; row < TEXT_ROWS; row++) {
         int y = TOP_ROW + row;
         if (g) {
@@ -387,9 +395,9 @@ static void draw(void)
             for (x = 0; x < tc; x++) con_put_at(g + x, y, ' ', base);
             for (i = 0; i <= n; i++) {
                 int c = i < n ? ch(p + i) : ' ', a = i < n ? attrs[i] : base, w = 1, k;
-                if (E.match_len && p + i >= E.match_pos && p + i < E.match_pos + E.match_len)
+                if (active && E.match_len && p + i >= E.match_pos && p + i < E.match_pos + E.match_len)
                     a = ATTR(g_conf.ed_fg, g_conf.ed_sel);
-                if (p + i == E.pos) { cur_row = y; cur_x = vc - E.left; }
+                if (active && p + i == E.pos) { cur_row = y; cur_x = vc - E.left; }
                 if (i == n) break;
                 if (c == '\t') { w = (vc / ts + 1) * ts - vc; c = ' '; }
                 for (k = 0; k < w; k++) {
@@ -404,9 +412,33 @@ static void draw(void)
         }
         p = next_line(p);
     }
-    draw_status();
+    draw_status(active);
+    if (!active) return;
     if (cur_row >= 0) con_place_cursor(g + cur_x, cur_row);
     else con_place_cursor(-1, -1);
+}
+
+static void pane(int which)
+{
+    TOP_ROW = which ? 16 : 1;
+    TEXT_ROWS = which ? 15 : 14;
+    PANE_STAT = which ? 31 : 15;
+}
+
+static void draw(void)
+{
+    draw_hints();
+    if (!split) { TOP_ROW = 1; TEXT_ROWS = 30; PANE_STAT = 31; draw_pane(1); return; }
+    {
+        int me = cur;
+        pane_tab[ap] = cur;
+        cur = pane_tab[!ap];
+        pane(!ap);
+        draw_pane(0);
+        cur = me;
+        pane(ap);
+        draw_pane(1);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -527,6 +559,74 @@ static void find_next(int from)
     snprintf(E.msg, sizeof E.msg, "Not found: %s", E.find);
 }
 
+/* the next match at or after from, not wrapping; -1 if none */
+static int match_at(int from, int limit, const char *w)
+{
+    int n = len(), fl = (int)strlen(w), i, j;
+    if (limit > n) limit = n;
+    for (i = from; i + fl <= limit; i++) {
+        for (j = 0; j < fl; j++) if (tolower(ch(i + j)) != tolower((unsigned char)w[j])) break;
+        if (j == fl) return i;
+    }
+    return -1;
+}
+
+static int ask_replace(void)
+{
+    int a = ATTR(g_conf.ed_status_fg, g_conf.ed_status_bg), k;
+    const char *q = " Replace? y=yes n=no a=all Esc=stop ";
+    con_fill_rect(0, STAT_ROW, con_cols(), 1, ' ', a);
+    con_text_at(0, STAT_ROW, q, a, con_cols());
+    con_place_cursor((int)strlen(q) < con_cols() ? (int)strlen(q) : con_cols() - 1, STAT_ROW);
+    for (;;) {
+        k = con_getkey();
+        if (k == 'y' || k == 'Y' || k == '\n' || k == '\r') return 1;
+        if (k == 'n' || k == 'N' || k == ' ') return 0;
+        if (k == 'a' || k == 'A') return 2;
+        if (k == KEY_ESC || k == 'q' || k == KEY_BREAK || k == KEY_CTRL('c')) return -1;
+    }
+}
+
+/* find and replace: from the cursor to the end, then from the top back to
+ * where it started. Each match: y replace, n skip, a all the rest, Esc stop. */
+static void replace(void)
+{
+    static char with[40];
+    int fl, rl, start = E.pos, all = 0, done = 0, pass, at, from;
+    if (prompt("Replace: ", E.find, sizeof E.find) <= 0) return;
+    if (prompt("With: ", with, sizeof with) < 0) return;
+    fl = (int)strlen(E.find);
+    rl = (int)strlen(with);
+    for (pass = 0; pass < 2; pass++) {
+        int limit = pass ? start + fl - 1 : len();
+        from = pass ? 0 : start;
+        while ((at = match_at(from, limit, E.find)) >= 0) {
+            int r = 1;
+            if (!all) {
+                E.pos = at;
+                E.match_pos = at;
+                E.match_len = fl;
+                E.msg[0] = 0;
+                draw();
+                r = ask_replace();
+            }
+            if (r < 0) break;
+            if (r == 0) { from = at + 1; continue; }
+            del(at, fl);
+            if (rl) ins(at, with, rl);
+            if (pass) limit += rl - fl;
+            from = at + rl;
+            done++;
+            if (r == 2) all = 1;
+        }
+        if (at >= 0) break;     /* stopped */
+        if (start == 0) break;
+    }
+    E.match_len = 0;
+    if (E.pos > len()) E.pos = len();
+    snprintf(E.msg, sizeof E.msg, "Replaced %d", done);
+}
+
 static void copy_line(int cut)
 {
     int s = line_start(E.pos), e = line_end(E.pos), i;
@@ -620,6 +720,8 @@ static void help(void)
         "Arrows/Home/End/PgUp/PgDn  move",
         "Ctrl+G   go to line",
         "Ctrl+F   find      F3/Ctrl+N next",
+        "F4/Ctrl+Y replace (y/n each, a = all)",
+        "F2/Ctrl+P split: two files  Ctrl+E other half",
         "Ctrl+S   save      Ctrl+O open",
         "Ctrl+X   cut line  Ctrl+C copy line",
         "Ctrl+V   paste     Ctrl+D duplicate",
@@ -810,9 +912,41 @@ static void key(int k)
         }
         break;
     }
-    case KEY_F6: if (ntabs > 1) { cur = (cur + ntabs - 1) % ntabs; con_clear(); } return;
-    case KEY_F7: if (ntabs > 1) { cur = (cur + 1) % ntabs; con_clear(); } return;
-    case KEY_CTRL('w'): close_tab(); return;
+    case KEY_F6: case KEY_F7: {
+        int step = k == KEY_F6 ? ntabs - 1 : 1, i;
+        if (ntabs < 2) return;
+        for (i = 0; i < ntabs; i++) {       /* in split view, skip the other half's file */
+            cur = (cur + step) % ntabs;
+            if (!split || ntabs < 3 || cur != pane_tab[!ap]) break;
+        }
+        con_clear();
+        return;
+    }
+    case KEY_CTRL('w'): split = 0; close_tab(); return;
+    case KEY_F2: case KEY_CTRL('p'):
+        if (split) { split = 0; con_clear(); return; }
+        {
+            int me = cur;
+            if (ntabs < 2) {                /* the other file: ask for it */
+                char name[VFS_PATH] = "", full[VFS_PATH];
+                if (prompt("Split with file: ", name, sizeof name) <= 0 || !vfs_resolve(name, full)) return;
+                if (!open_tab(full)) { cur = me; return; }
+            } else cur = (me + 1) % ntabs;
+            if (cur == me) return;          /* that file is this one */
+            pane_tab[0] = me;
+            pane_tab[1] = cur;
+            ap = 1;
+            split = 1;
+            con_clear();
+        }
+        return;
+    case KEY_CTRL('e'):
+        if (!split) { snprintf(E.msg, sizeof E.msg, "Not split: F2 or Ctrl+P splits"); return; }
+        pane_tab[ap] = cur;
+        ap = !ap;
+        cur = pane_tab[ap];
+        return;
+    case KEY_F4: case KEY_CTRL('y'): replace(); break;
     case KEY_F9: case KEY_CTRL('b'): build(0); break;
     case KEY_F5: case KEY_CTRL('r'): build(1); break;
     case KEY_F1: help(); break;
@@ -856,6 +990,7 @@ int editor_open(int n, char **paths)
     int i;
     memset(tabs, 0, sizeof tabs);
     ntabs = 0;
+    split = ap = 0;
     cur = 0;
     ed_quit = 0;
     for (i = 0; i < n || (n == 0 && i == 0); i++) {

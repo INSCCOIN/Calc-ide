@@ -1429,6 +1429,14 @@ static int dispatch(char *line, int depth)
         char sp[VFS_PATH];
         if (script_find(argv[0], sp)) return script_run(sp, argc, argv);
     }
+    {
+        char pn[32];
+        if (pkg_hint(argv[0], pn, sizeof pn)) {
+            color_msg(9, "unknown command: %s\n", argv[0]);
+            con_printf("it comes with a package: pkg install %s\n", pn);
+            return 1;
+        }
+    }
     color_msg(9, "unknown command: %s (try 'help')\n", argv[0]);
     return 1;
 }
