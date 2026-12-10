@@ -1,14 +1,13 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 1.1
-notes Wi-Fi fix, editor find and replace and split view, new settings app, pkg new/check/files/outdated, gfx, gfx3d and calcfetch packages. Updates 1.0 in place.
-note - Wi-Fi works at every CPU speed (the radio's clock now follows the CPU's); wifi status shows both clocks
-note - editor: F4 / Ctrl+Y find and replace (one at a time or all), F2 / Ctrl+P split view with two files, Ctrl+E switches
-note - settings (pkg update settings): sections, arrows change any value, H explains a setting, R and D reset to defaults, colours preview live
-note - pkg: new, check, files, outdated, reinstall; 'did you mean'; an unknown command names the package that brings it
-note - new packages: gfx (2D shapes, fills, clipping, gradients, BMPs), gfx3d (filled, lit 3D with a depth buffer), calcfetch
-note - new built-in: sysinfo(key, buf, max)
-note - no reflash or format needed: update from 1.0, then pkg update
-file rp2350w calcide-1.1-rp2350w.bin 794904 9bf31132f5113bbd7b77b02c65d4990c604ea109b94003ead7c5c8e97fd81918
-file rp2350 calcide-1.1-rp2350.bin 387504 d7db3dcb611e2980a296ad3d679fbf2ed54844c086ae48c5dbc5e832f831661f
-file rp2040w calcide-1.1-rp2040w.bin 816532 f5516d6c180b95e64b89c50758b0587ec1c6255df75fac8b5991e30e1fd1e498
-file rp2040 calcide-1.1-rp2040.bin 399764 81c40d5c8b1bd9b590df6d079fcff655bb5295c0f745991f50a28d4a5c73971d
+version 1.2
+notes Faster drawing in the firmware (triangles, lines, only what changed), smooth 3D shading, calcfetch at power-on, time and battery in the prompt, pkg autoremove/publish, needs-fw. Updates 1.0 and 1.1 in place.
+note - new built-ins fill_tri8 (depth, smooth shades), hline8 and show8 (sends only what changed): gfx, gfx3d and game.h use them
+note - gfx3d: d3_smooth(1) for smooth (Gouraud) shading; S in the demo
+note - calcfetch can run at power-on (settings, Package: calcfetch)
+note - prompt: $t time, $d date, $b battery, e.g. set prompt "[$t $b] $p$g"
+note - pkg autoremove, pkg publish FOLDER, needs-fw: in pkg.txt
+note - then pkg update: game, gfx and gfx3d 1.1 need this firmware
+file rp2350w calcide-1.2-rp2350w.bin 800736 2106468936a9d2e13aa295f82dad8533ac313e6d71d57472ccc07ec7aa91ab06
+file rp2350 calcide-1.2-rp2350.bin 393336 e756be0fc17eefd1670bba5bf33c23a9eb6a83c5a49d286c5654ee3e9748dbe1
+file rp2040w calcide-1.2-rp2040w.bin 822964 00b269bc6a96f6cefed03740a1f826a5cdd79fddfdd88ea94ec9c0b54587d4bc
+file rp2040 calcide-1.2-rp2040.bin 406196 125d762882c88b6b15d5d7c49cf27cd9ea94b95ee4f98ad945efee5508c27803
