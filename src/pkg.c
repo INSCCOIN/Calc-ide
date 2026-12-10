@@ -62,9 +62,10 @@ typedef struct {
     char data[96];             /* files the user changes: kept on update */
     int ndata;
     char local[VFS_PATH];      /* a folder to copy from instead of downloading */
+    char fw[16];               /* needs-fw: the oldest firmware it works with */
 } Pkg;
 
-typedef struct { char name[32], ver[16]; } Inst;
+typedef struct { char name[32], ver[16]; int autoinst; } Inst;   /* autoinst: only there because another needed it */
 
 /* the i-th word of a list */
 static const char *nth(const char *l, int i)
@@ -138,6 +139,7 @@ static void meta(Pkg *cur, const char *k, char *v)
     char *w;
     if (!strcmp(k, "version")) snprintf(cur->version, sizeof cur->version, "%s", v);
     else if (!strcmp(k, "desc")) snprintf(cur->desc, sizeof cur->desc, "%s", v);
+    else if (!strcmp(k, "needs-fw")) snprintf(cur->fw, sizeof cur->fw, "%s", v);
     else if (!strcmp(k, "run")) { if (valid_file(v)) snprintf(cur->run, sizeof cur->run, "%s", v); }
     else if (!strcmp(k, "data")) {
         for (w = strtok(v, " ,"); w; w = strtok(0, " ,"))
@@ -219,19 +221,23 @@ static void load_db(void)
     for (line = txt; line && *line && ninst < MAX_PKGS; line = next) {
         next = strchr(line, '\n');
         if (next) *next++ = 0;
+        char flag[8] = "";
         if (*line == '#') continue;
-        if (sscanf(line, "%31s %15s", inst[ninst].name, inst[ninst].ver) == 2) ninst++;
+        if (sscanf(line, "%31s %15s %7s", inst[ninst].name, inst[ninst].ver, flag) >= 2) {
+            inst[ninst].autoinst = !strcmp(flag, "auto");
+            ninst++;
+        }
     }
     free(txt);
 }
 
 static int save_db(void)
 {
-    char *buf = (char *)malloc(64 + (size_t)ninst * 52);
+    char *buf = (char *)malloc(64 + (size_t)ninst * 58);
     int i, n, ok;
     if (!buf) return 0;
     n = sprintf(buf, "# installed packages: NAME VERSION (pkg keeps this up to date)\n");
-    for (i = 0; i < ninst; i++) n += sprintf(buf + n, "%s %s\n", inst[i].name, inst[i].ver);
+    for (i = 0; i < ninst; i++) n += sprintf(buf + n, "%s %s%s\n", inst[i].name, inst[i].ver, inst[i].autoinst ? " auto" : "");
     vfs_mkdirs(PKG_DIR);
     ok = vfs_save(PKG_DB, buf, n);
     free(buf);
@@ -405,9 +411,15 @@ static int stage(const Pkg *p, const char *st)
         }
     }
     {   /* pkg.txt goes with it, so the installed folder describes itself */
-        char m[400];
-        int n = snprintf(m, sizeof m, "version: %s\ndesc: %s\n", p->version, p->desc);
+        char m[600];
+        int n = snprintf(m, sizeof m, "version: %s\ndesc: %s\n", p->version, p->desc), j;
         if (p->run[0]) n += snprintf(m + n, sizeof m - (size_t)n, "run: %s\n", p->run);
+        if (p->nneeds) {
+            n += snprintf(m + n, sizeof m - (size_t)n, "needs:");
+            for (j = 0; j < p->nneeds; j++) n += snprintf(m + n, sizeof m - (size_t)n, " %s", nth(p->needs, j));
+            n += snprintf(m + n, sizeof m - (size_t)n, "\n");
+        }
+        if (p->fw[0]) n += snprintf(m + n, sizeof m - (size_t)n, "needs-fw: %s\n", p->fw);
         snprintf(path, sizeof path, "%.150s/pkg.txt", st);
         vfs_save(path, m, n);
     }
@@ -435,6 +447,11 @@ static int install_one(Pkg *p, int depth)
     char st[VFS_PATH], dir[VFS_PATH], path[VFS_PATH];
     int i, k;
     if (depth > 4) { con_puts("pkg: packages need each other in a loop\n"); return 1; }
+    if (p->fw[0] && version_newer(p->fw, CALCIDE_VERSION)) {
+        con_printf("pkg: %s %s needs CalcIDE %s or newer; this is %s. 'update' gets the newest firmware.\n",
+                   p->name, p->version, p->fw, CALCIDE_VERSION);
+        return 1;
+    }
     for (i = 0; i < p->nneeds; i++) {
         if (db_find(nth(p->needs, i)) >= 0) continue;
         con_printf("%s needs %s\n", p->name, nth(p->needs, i));
@@ -483,7 +500,8 @@ static int install_one(Pkg *p, int depth)
         } else con_printf("  could not compile it; the source is in %s\n", dir);
     }
     k = db_find(p->name);
-    if (k < 0 && ninst < MAX_PKGS) k = ninst++;
+    if (k < 0 && ninst < MAX_PKGS) { k = ninst++; inst[k].autoinst = depth > 0; }
+    else if (k >= 0 && depth == 0) inst[k].autoinst = 0;    /* asked for by name: it stays */
     if (k >= 0) {
         snprintf(inst[k].name, sizeof inst[k].name, "%s", p->name);
         snprintf(inst[k].ver, sizeof inst[k].ver, "%s", p->version);
@@ -643,6 +661,32 @@ static void suggest(const char *name)
     if (any) con_puts("?\n");
 }
 
+/* at power-on: run every installed package whose settings say "boot 1"
+ * (a package offers this with a 'boot' line in its settings.txt) */
+void pkg_boot(void)
+{
+    int i;
+    if (!vfs_mounted()) return;
+    load_db();
+    for (i = 0; i < ninst; i++) {
+        char path[VFS_PATH], *t, *l;
+        int on = 0;
+        snprintf(path, sizeof path, CONF_DIR "/%s.cfg", inst[i].name);
+        if (!(t = vfs_load(path, 0, 0))) continue;
+        for (l = t; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0)
+            if (!strncmp(l, "boot ", 5) && atoi(l + 5) == 1) on = 1;
+        free(t);
+        if (on) {
+            char cmd[40];
+            snprintf(cmd, sizeof cmd, "%s", inst[i].name);
+            shell_exec(cmd);
+        }
+    }
+    free(inst);
+    inst = 0;
+    ninst = 0;
+}
+
 /* the shell asks this for an unknown command: a package that would bring it */
 int pkg_hint(const char *cmd, char *pkgname, int cap)
 {
@@ -704,6 +748,84 @@ static int check_pkg(const char *arg)
 }
 
 
+/* does installed package i need NAME? its own pkg.txt first, then the index */
+static int inst_needs(int i, const char *name)
+{
+    char d[VFS_PATH];
+    Pkg lp, *p = 0;
+    int j;
+    snprintf(d, sizeof d, PKG_DIR "/%s", inst[i].name);
+    if (read_local(d, &lp) && lp.nneeds) p = &lp;
+    else p = find(inst[i].name);
+    for (j = 0; p && j < p->nneeds; j++) if (!strcmp(nth(p->needs, j), name)) return 1;
+    return 0;
+}
+
+/* pkg autoremove: packages that came in only because another needed them, and nothing does now */
+static int autoremove(int ask)
+{
+    char gone[MAX_PKGS];
+    int i, j, n = 0, more = 1, key;
+    memset(gone, 0, sizeof gone);
+    while (more) {                      /* removing one can free the ones it needed */
+        more = 0;
+        for (i = 0; i < ninst; i++) {
+            int used = 0;
+            if (!inst[i].autoinst || gone[i]) continue;
+            for (j = 0; j < ninst && !used; j++) if (j != i && !gone[j] && inst_needs(j, inst[i].name)) used = 1;
+            if (!used) { gone[i] = 1; n++; more = 1; }
+        }
+    }
+    if (!n) { con_puts("nothing to remove\n"); return 0; }
+    con_puts("no longer needed:");
+    for (i = 0; i < ninst; i++) if (gone[i]) con_printf(" %s", inst[i].name);
+    con_puts("\n");
+    if (ask) {
+        con_puts("Remove them? [y/N] ");
+        con_flush();
+        key = con_getkey();
+        con_printf("%c\n", key >= 32 && key < 127 ? key : ' ');
+        if (key != 'y' && key != 'Y') return 0;
+    }
+    for (i = ninst - 1; i >= 0; i--) if (gone[i]) { char nm[32]; snprintf(nm, sizeof nm, "%s", inst[i].name); remove_one(nm, 0, 0); }
+    return 0;
+}
+
+/* pkg publish FOLDER: check it, then write its index entry beside it */
+static int publish(const char *arg)
+{
+    char dir[VFS_PATH], path[VFS_PATH], blk[1024];
+    Pkg p, *old;
+    int n, i;
+    if (check_pkg(arg)) { con_puts("pkg: fix it first\n"); return 1; }
+    vfs_resolve(arg, dir);
+    read_local(dir, &p);
+    n = snprintf(blk, sizeof blk, "name: %s\nversion: %s\ndesc: %s\nfiles:", p.name, p.version, p.desc);
+    for (i = 0; i < p.nfiles; i++) n += snprintf(blk + n, sizeof blk - (size_t)n, " %s", nth(p.files, i));
+    n += snprintf(blk + n, sizeof blk - (size_t)n, "\n");
+    if (p.run[0]) n += snprintf(blk + n, sizeof blk - (size_t)n, "run: %s\n", p.run);
+    if (p.nneeds) {
+        n += snprintf(blk + n, sizeof blk - (size_t)n, "needs:");
+        for (i = 0; i < p.nneeds; i++) n += snprintf(blk + n, sizeof blk - (size_t)n, " %s", nth(p.needs, i));
+        n += snprintf(blk + n, sizeof blk - (size_t)n, "\n");
+    }
+    if (p.ndata) {
+        n += snprintf(blk + n, sizeof blk - (size_t)n, "data:");
+        for (i = 0; i < p.ndata; i++) n += snprintf(blk + n, sizeof blk - (size_t)n, " %s", nth(p.data, i));
+        n += snprintf(blk + n, sizeof blk - (size_t)n, "\n");
+    }
+    if (p.fw[0]) n += snprintf(blk + n, sizeof blk - (size_t)n, "needs-fw: %s\n", p.fw);
+    old = find(p.name);
+    if (old && !version_newer(p.version, old->version))
+        con_printf("warning: the index already has %s %s; raise the version: line\n", p.name, old->version);
+    snprintf(path, sizeof path, "%.150s/index-entry.txt", dir);
+    if (!vfs_save(path, blk, (uint32_t)n)) { con_printf("pkg: cannot write %s\n", path); return 1; }
+    con_printf("\n%s\nsaved as %s\n", blk, path);
+    con_puts("next: put the folder in pkg/ of the repository, add this entry to pkg/index.txt\n"
+             "(or run tools/make_pkg_index.py), then commit\n");
+    return 0;
+}
+
 int c_pkg(int argc, char **argv)
 {
     const char *cmd = argc > 1 ? argv[1] : "help";
@@ -719,6 +841,14 @@ int c_pkg(int argc, char **argv)
         close_index();
     }
     if (!strcmp(cmd, "new") && argc > 2) rc = new_pkg(argv[2]);
+    else if (!strcmp(cmd, "publish") && argc > 2) {
+        open_index(-1);
+        rc = publish(argv[2]);
+    } else if (!strcmp(cmd, "autoremove")) {
+        open_index(-1);
+        if (!inst) load_db();
+        rc = autoremove(!(argc > 2 && !strcmp(argv[2], "-y")));
+    }
     else if (!strcmp(cmd, "check") && argc > 2) {
         open_index(-1);
         rc = check_pkg(argv[2]);
@@ -781,7 +911,7 @@ int c_pkg(int argc, char **argv)
             if (!p || (argc > 2 && strcmp(argv[2], p->name))) continue;
             if (!version_newer(p->version, inst[i].ver)) continue;
             con_printf("%s %s -> %s\n", p->name, inst[i].ver, p->version);
-            rc = install_one(p, 0);
+            rc = install_one(p, inst[i].autoinst ? 1 : 0);    /* keeps the auto mark */
             n++;
         }
         if (!n && !rc) con_puts("everything is up to date\n");
@@ -790,7 +920,8 @@ int c_pkg(int argc, char **argv)
                  "       pkg install NAME... | install /path/to/folder | reinstall NAME\n"
                  "       pkg update [NAME] | outdated [-r] | refresh\n"
                  "       pkg remove [-y] NAME... | purge NAME (and its settings)\n"
-                 "       pkg new NAME (a package to start from) | check FOLDER\n");
+                 "       pkg autoremove [-y] (packages nothing needs any more)\n"
+                 "       pkg new NAME | check FOLDER | publish FOLDER\n");
         con_printf("installed in " PKG_DIR "; from %s or " PKG_LOCAL " on the SD card\n", g_net.pkg_repo);
         rc = argc > 1 && strcmp(cmd, "help");
     }

@@ -189,6 +189,9 @@ static uint32_t vaddr(VM *vm, const void *p)
 }
 
 static void vm_blit(VM *vm, int x, int y, int w, int h, uint32_t px, uint32_t pal, int indexed, int scale);
+static void vm_blit_s(VM *vm, int x, int y, int w, int h, uint32_t px, int stride, uint32_t pal, int indexed, int scale);
+static int32_t fill_tri8(VM *vm, uint32_t buf, uint32_t zb, uint32_t dim, uint32_t vv, int c, int smooth);
+static int32_t show8(VM *vm, int32_t *a);
 
 static inline float i2f(int32_t b) { float f; memcpy(&f, &b, 4); return f; }
 static inline int32_t f2i(float f) { int32_t b; memcpy(&b, &f, 4); return b; }
@@ -868,7 +871,7 @@ enum {
     SYS_GETPASS = 226,
     SYS_BLIT = 230, SYS_BLIT8, SYS_KEYDOWN, SYS_WIFISCAN, SYS_WIFIINFO, SYS_DNS,
     SYS_SYSTEM, SYS_EXECAFTER, SYS_CONFKEY, SYS_USBREAD, SYS_USBWRITE, SYS_LISTDIR, SYS_STATPATH,
-    SYS_SYSINFO,
+    SYS_SYSINFO, SYS_FILLTRI8, SYS_HLINE8, SYS_SHOW8,
     SYS_COUNT
 };
 
@@ -1555,6 +1558,21 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
             return (int32_t)strlen(o);
         }
     }
+    case SYS_FILLTRI8: return fill_tri8(vm, (uint32_t)a[0], (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3], a[4], a[5]);
+    case SYS_HLINE8: {          /* hline8(buf, dim, x, y, len, c): one clipped row of colour c */
+        int32_t d[6], i, x0 = a[2], x1 = a[2] + a[4] - 1;
+        chk(vm, (uint32_t)a[1], 24);
+        for (i = 0; i < 6; i++) d[i] = (int32_t)W(vm, (uint32_t)a[1] + (uint32_t)i * 4);
+        if (a[3] < d[3] || a[3] > d[5] || a[3] >= d[1] || a[3] < 0) return 0;
+        if (x0 < d[2]) x0 = d[2];
+        if (x0 < 0) x0 = 0;
+        if (x1 > d[4]) x1 = d[4];
+        if (x1 >= d[0]) x1 = d[0] - 1;
+        if (x1 < x0) return 0;
+        memset(vptr(vm, (uint32_t)a[0] + (uint32_t)(a[3] * d[0] + x0), (uint32_t)(x1 - x0 + 1)), a[5], (size_t)(x1 - x0 + 1));
+        return 1;
+    }
+    case SYS_SHOW8: con_flush(); return show8(vm, a);
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;
     case SYS_REFRESH: con_flush(); return 0;
@@ -2059,13 +2077,152 @@ op_dbg:                     /* the debugger: look at every instruction */
  * sent a few lines at a time. */
 static void vm_blit(VM *vm, int x, int y, int w, int h, uint32_t px, uint32_t pal, int indexed, int scale)
 {
+    vm_blit_s(vm, x, y, w, h, px, w, pal, indexed, scale);
+}
+
+/* fill_tri8(buf, zbuf, dim, v, c, smooth): a filled triangle into an 8-bit
+ * buffer. dim = {w, h, clip x0, y0, x1, y1}; v = x, y (1/16 pixel) and depth
+ * for each corner, then with smooth a shade (1/256 colour steps) for each.
+ * zbuf (unsigned short, bigger is nearer) may be 0. Returns the rows drawn
+ * as (first << 16) | last, or -1. */
+static int32_t fill_tri8(VM *vm, uint32_t buf, uint32_t zb, uint32_t dim, uint32_t vv, int c, int smooth)
+{
+    int32_t d[6], v[12], t[4], i, y, ys, ye, ry0 = -1, ry1 = -1, w, h;
+    uint8_t *cb;
+    uint16_t *zp0 = 0;
+    chk(vm, dim, 24);
+    for (i = 0; i < 6; i++) d[i] = (int32_t)W(vm, dim + (uint32_t)i * 4);
+    w = d[0]; h = d[1];
+    if (w <= 0 || h <= 0) return -1;
+    if (d[2] < 0) d[2] = 0;
+    if (d[3] < 0) d[3] = 0;
+    if (d[4] > w - 1) d[4] = w - 1;
+    if (d[5] > h - 1) d[5] = h - 1;
+    chk(vm, vv, smooth ? 48 : 36);
+    for (i = 0; i < 9; i++) v[i] = (int32_t)W(vm, vv + (uint32_t)i * 4);
+    for (i = 0; i < 3; i++) v[9 + i] = smooth ? (int32_t)W(vm, vv + 36 + (uint32_t)i * 4) : 0;
+    cb = (uint8_t *)vptr(vm, buf, (uint32_t)(w * h));
+    if (zb) zp0 = (uint16_t *)vptr(vm, zb, (uint32_t)(w * h * 2));
+    /* corners as rows of (x, y, z, s); sort by y */
+#define CX(k) v[(k) * 3]
+#define CY(k) v[(k) * 3 + 1]
+#define CZ(k) v[(k) * 3 + 2]
+#define CS(k) v[9 + (k)]
+#define SWAPC(p, q) do { int32_t _j; for (_j = 0; _j < 3; _j++) { t[0] = v[(p) * 3 + _j]; v[(p) * 3 + _j] = v[(q) * 3 + _j]; v[(q) * 3 + _j] = t[0]; } \
+        t[0] = v[9 + (p)]; v[9 + (p)] = v[9 + (q)]; v[9 + (q)] = t[0]; } while (0)
+    if (CY(0) > CY(1)) SWAPC(0, 1);
+    if (CY(0) > CY(2)) SWAPC(0, 2);
+    if (CY(1) > CY(2)) SWAPC(1, 2);
+    if (CY(2) == CY(0)) return -1;
+    ys = (CY(0) - 8 + 15) >> 4;         /* rows whose centre y*16+8 is in [y0, y2) */
+    ye = ((CY(2) - 8 + 15) >> 4) - 1;
+    if (ys < d[3]) ys = d[3];
+    if (ye > d[5]) ye = d[5];
+    for (y = ys; y <= ye; y++) {
+        int64_t yc = (int64_t)y * 16 + 8, xa, xb, za, zb2, sa, sb, dx;
+        int32_t xs, xe, p, a0, a1;
+        int64_t zf, dz, sf, dsh;
+        if (yc < CY(0) || yc >= CY(2)) continue;
+        xa = CX(0) + (CX(2) - CX(0)) * (yc - CY(0)) / (CY(2) - CY(0));
+        za = CZ(0) + (int64_t)(CZ(2) - CZ(0)) * (yc - CY(0)) / (CY(2) - CY(0));
+        sa = CS(0) + (int64_t)(CS(2) - CS(0)) * (yc - CY(0)) / (CY(2) - CY(0));
+        if (yc < CY(1)) { a0 = 0; a1 = 1; } else { a0 = 1; a1 = 2; }
+        if (CY(a1) == CY(a0)) { xb = CX(a1); zb2 = CZ(a1); sb = CS(a1); }
+        else {
+            xb = CX(a0) + (int64_t)(CX(a1) - CX(a0)) * (yc - CY(a0)) / (CY(a1) - CY(a0));
+            zb2 = CZ(a0) + (int64_t)(CZ(a1) - CZ(a0)) * (yc - CY(a0)) / (CY(a1) - CY(a0));
+            sb = CS(a0) + (int64_t)(CS(a1) - CS(a0)) * (yc - CY(a0)) / (CY(a1) - CY(a0));
+        }
+        if (xa > xb) { int64_t q; q = xa; xa = xb; xb = q; q = za; za = zb2; zb2 = q; q = sa; sa = sb; sb = q; }
+        xs = (int32_t)((xa - 8 + 15) >> 4);         /* first centre >= xa */
+        xe = (int32_t)((xb - 8 + 15) >> 4) - 1;     /* last centre < xb */
+        dx = xb - xa;
+        if (xs < d[2]) xs = d[2];
+        if (xe > d[4]) xe = d[4];
+        if (xe < xs) continue;
+        dz = dx ? ((zb2 - za) << 16) / dx * 16 : 0;
+        dsh = dx ? ((sb - sa) << 16) / dx * 16 : 0;
+        zf = (za << 16) + (dx ? (((int64_t)xs * 16 + 8 - xa) * ((zb2 - za) << 16)) / dx : 0);
+        sf = (sa << 16) + (dx ? (((int64_t)xs * 16 + 8 - xa) * ((sb - sa) << 16)) / dx : 0);
+        {
+            uint8_t *cp = cb + y * w + xs;
+            if (zp0) {
+                uint16_t *zp = zp0 + y * w + xs;
+                int32_t zi = (int32_t)(zf >> 8), dzi = (int32_t)(dz >> 8);
+                if (smooth) {
+                    int32_t si = (int32_t)(sf >> 8), dsi = (int32_t)(dsh >> 8);
+                    for (p = xs; p <= xe; p++, cp++, zp++, zi += dzi, si += dsi) {
+                        int32_t z = zi >> 8;
+                        if (z > *zp) { int32_t k = c + (si >> 16); *zp = (uint16_t)z; *cp = (uint8_t)(k < 0 ? 0 : k); }
+                    }
+                } else
+                    for (p = xs; p <= xe; p++, cp++, zp++, zi += dzi) {
+                        int32_t z = zi >> 8;
+                        if (z > *zp) { *zp = (uint16_t)z; *cp = (uint8_t)c; }
+                    }
+            } else if (smooth) {
+                int32_t si = (int32_t)(sf >> 8), dsi = (int32_t)(dsh >> 8);
+                for (p = xs; p <= xe; p++, cp++, si += dsi) { int32_t k = c + (si >> 16); *cp = (uint8_t)(k < 0 ? 0 : k); }
+            } else memset(cp, c, (size_t)(xe - xs + 1));
+        }
+        if (ry0 < 0) ry0 = y;
+        ry1 = y;
+    }
+#undef CX
+#undef CY
+#undef CZ
+#undef CS
+#undef SWAPC
+    return ry0 < 0 ? -1 : (ry0 << 16) | ry1;
+}
+
+/* show8(x, y, w, h, px, prev, pal, scale): like blit8, but only the parts
+ * that differ from prev (the last frame, same size) are sent; prev is then
+ * brought up to date. prev 0 sends everything. Returns the pixels sent. */
+static int32_t show8(VM *vm, int32_t *a)
+{
+    int x = a[0], y = a[1], w = a[2], h = a[3], scale = a[7] < 1 ? 1 : a[7], r, sent = 0;
+    uint32_t px = (uint32_t)a[4], prev = (uint32_t)a[5], pal = (uint32_t)a[6];
+    uint8_t *cur, *old;
+    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return 0;
+    if (!prev) { vm_blit(vm, x, y, w, h, px, pal, 1, scale); return w * h; }
+    cur = (uint8_t *)vptr(vm, px, (uint32_t)(w * h));
+    old = (uint8_t *)vptr(vm, prev, (uint32_t)(w * h));
+    for (r = 0; r < h; r += 8) {        /* bands of 8 rows: send the columns that changed */
+        int n = h - r < 8 ? h - r : 8, x0 = w, x1 = -1, k, i;
+        for (k = 0; k < n; k++) {
+            const uint8_t *c = cur + (r + k) * w, *o = old + (r + k) * w;
+            int lo, hi;
+            if (!memcmp(c, o, (size_t)w)) continue;
+            for (lo = 0; lo < w && c[lo] == o[lo]; lo++) ;
+            for (hi = w - 1; hi > lo && c[hi] == o[hi]; hi--) ;
+            if (lo < x0) x0 = lo;
+            if (hi > x1) x1 = hi;
+        }
+        if (x1 < x0) continue;
+        /* skip unchanged rows at the band's ends */
+        {
+            int r0 = 0, r1 = n - 1;
+            while (r0 < r1 && !memcmp(cur + (r + r0) * w + x0, old + (r + r0) * w + x0, (size_t)(x1 - x0 + 1))) r0++;
+            while (r1 > r0 && !memcmp(cur + (r + r1) * w + x0, old + (r + r1) * w + x0, (size_t)(x1 - x0 + 1))) r1--;
+            vm_blit_s(vm, x + x0 * scale, y + (r + r0) * scale, x1 - x0 + 1, r1 - r0 + 1,
+                      px + (uint32_t)((r + r0) * w + x0), w, pal, 1, scale);
+            for (i = r0; i <= r1; i++) memcpy(old + (r + i) * w + x0, cur + (r + i) * w + x0, (size_t)(x1 - x0 + 1));
+            sent += (x1 - x0 + 1) * (r1 - r0 + 1);
+        }
+    }
+    return sent;
+}
+
+static void vm_blit_s(VM *vm, int x, int y, int w, int h, uint32_t px, int stride, uint32_t pal, int indexed, int scale)
+{
     enum { SW_ = 320 };
     uint16_t *buf;
     int sx0, sx1, sy0, sy1, sy, rows, k, bpp = indexed ? 1 : 2, out_w;
     if (scale < 1) scale = 1;
     if (scale > 8) scale = 8;
-    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
-    chk(vm, px, (uint32_t)(w * h * bpp));
+    if (w <= 0 || h <= 0 || w > 2048 || h > 2048 || stride < w) return;
+    chk(vm, px, (uint32_t)((stride * (h - 1) + w) * bpp));
     if (indexed) chk(vm, pal, 2);
     /* the source columns and rows that land on the screen */
     sx0 = x < 0 ? (-x + scale - 1) / scale : 0;
@@ -2082,7 +2239,7 @@ static void vm_blit(VM *vm, int x, int y, int w, int h, uint32_t px, uint32_t pa
         int n = 0, oy = y + sy * scale;
         while (sy < sy1 && n + scale <= rows) {
             uint16_t *o = buf + (size_t)n * out_w;
-            const uint8_t *src = vm->mem + px + (uint32_t)(sy * w + sx0) * (uint32_t)bpp;
+            const uint8_t *src = vm->mem + px + (uint32_t)(sy * stride + sx0) * (uint32_t)bpp;
             int c;
             for (c = 0; c < sx1 - sx0; c++) {
                 uint16_t v;
@@ -2097,7 +2254,7 @@ static void vm_blit(VM *vm, int x, int y, int w, int h, uint32_t px, uint32_t pa
             sy++;
         }
         if (!n) {                               /* scale taller than the buffer: one line at a time */
-            const uint8_t *src = vm->mem + px + (uint32_t)(sy * w + sx0) * (uint32_t)bpp;
+            const uint8_t *src = vm->mem + px + (uint32_t)(sy * stride + sx0) * (uint32_t)bpp;
             int c;
             for (c = 0; c < sx1 - sx0; c++) {
                 uint16_t v;

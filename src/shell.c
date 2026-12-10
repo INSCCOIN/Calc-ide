@@ -19,6 +19,7 @@
 #include "cc.h"
 #include "editor.h"
 #include "netcmds.h"
+#include "wallclock.h"
 #include "net.h"
 #include "lineedit.h"
 #include "sound.h"
@@ -1580,6 +1581,20 @@ static void make_prompt(char *out, int cap)
     while (*p && n < cap - 1) {
         if (p[0] == '$' && p[1] == 'p') { n += snprintf(out + n, (size_t)(cap - n), "%s", vfs_cwd); p += 2; }
         else if (p[0] == '$' && p[1] == 'g') { out[n++] = '>'; p += 2; }
+        else if (p[0] == '$' && (p[1] == 't' || p[1] == 'd')) {    /* the local time / date */
+            wc_tm tm;
+            if (!wc_valid()) n += snprintf(out + n, (size_t)(cap - n), p[1] == 't' ? "--:--" : "----------");
+            else {
+                wc_local(wc_now(), &tm);
+                if (p[1] == 't') n += snprintf(out + n, (size_t)(cap - n), "%02d:%02d", tm.hour, tm.min);
+                else n += snprintf(out + n, (size_t)(cap - n), "%04d-%02d-%02d", tm.year, tm.mon, tm.day);
+            }
+            p += 2;
+        } else if (p[0] == '$' && p[1] == 'b') {                     /* battery: 85%, + while charging */
+            int ch = 0, b = hal_battery(&ch);
+            if (b >= 0 && b <= 100) n += snprintf(out + n, (size_t)(cap - n), "%d%%%s", b, ch ? "+" : "");
+            p += 2;
+        } else if (p[0] == '$' && p[1] == '$') { out[n++] = '$'; p += 2; }
         else out[n++] = *p++;
         if (n >= cap) n = cap - 1;
     }

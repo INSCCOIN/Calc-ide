@@ -4,16 +4,15 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=1.1
-NOTES="Wi-Fi fix, editor find and replace and split view, new settings app, pkg new/check/files/outdated, gfx, gfx3d and calcfetch packages. Updates 1.0 in place."
+V=1.2
+NOTES="Faster drawing in the firmware (triangles, lines, only what changed), smooth 3D shading, calcfetch at power-on, time and battery in the prompt, pkg autoremove/publish, needs-fw. Updates 1.0 and 1.1 in place."
 # longer notes, shown by update before it downloads ("note" lines)
-MORE="- Wi-Fi works at every CPU speed (the radio's clock now follows the CPU's); wifi status shows both clocks
-- editor: F4 / Ctrl+Y find and replace (one at a time or all), F2 / Ctrl+P split view with two files, Ctrl+E switches
-- settings (pkg update settings): sections, arrows change any value, H explains a setting, R and D reset to defaults, colours preview live
-- pkg: new, check, files, outdated, reinstall; 'did you mean'; an unknown command names the package that brings it
-- new packages: gfx (2D shapes, fills, clipping, gradients, BMPs), gfx3d (filled, lit 3D with a depth buffer), calcfetch
-- new built-in: sysinfo(key, buf, max)
-- no reflash or format needed: update from 1.0, then pkg update"
+MORE="- new built-ins fill_tri8 (depth, smooth shades), hline8 and show8 (sends only what changed): gfx, gfx3d and game.h use them
+- gfx3d: d3_smooth(1) for smooth (Gouraud) shading; S in the demo
+- calcfetch can run at power-on (settings, Package: calcfetch)
+- prompt: \$t time, \$d date, \$b battery, e.g. set prompt \"[\$t \$b] \$p\$g\"
+- pkg autoremove, pkg publish FOLDER, needs-fw: in pkg.txt
+- then pkg update: game, gfx and gfx3d 1.1 need this firmware"
 mkdir -p dist
 build() {   # dir board
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCMAKE_BUILD_TYPE=Release >/dev/null

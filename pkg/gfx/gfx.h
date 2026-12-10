@@ -53,6 +53,14 @@ void g_noclip(void) { g_cx0 = 0; g_cy0 = 0; g_cx1 = 99999; g_cy1 = 99999; }
 static int g__x1(void) { return g_cx1 < g_w - 1 ? g_cx1 : g_w - 1; }
 static int g__y1(void) { return g_cy1 < g_h - 1 ? g_cy1 : g_h - 1; }
 
+// the buffer and clip box as the firmware's fill_tri8 / hline8 want them
+int g__dim[6];
+static int *g__d(void)
+{
+    g__dim[0] = g_w; g__dim[1] = g_h; g__dim[2] = g_cx0; g__dim[3] = g_cy0; g__dim[4] = g__x1(); g__dim[5] = g__y1();
+    return g__dim;
+}
+
 void g_plot(int x, int y, int c)
 {
     if (x < g_cx0 || y < g_cy0 || x > g__x1() || y > g__y1()) return;
@@ -62,13 +70,7 @@ void g_plot(int x, int y, int c)
 
 void g_hline(int x, int y, int w, int c)
 {
-    int x1 = x + w - 1, m = g__x1();
-    if (y < g_cy0 || y > g__y1()) return;
-    if (x < g_cx0) x = g_cx0;
-    if (x1 > m) x1 = m;
-    if (x1 < x) return;
-    memset(g_buf + y * g_w + x, c, x1 - x + 1);
-    g__mark(y, y);
+    if (hline8(g_buf, g__d(), x, y, w, c)) g__mark(y, y);
 }
 
 void g_vline(int x, int y, int h, int c)
@@ -162,13 +164,15 @@ void g_fill_tri(int x0, int y0, int x1, int y1, int x2, int y2, int c)
         g_hline(xa, y0, xb - xa + 1, c);
         return;
     }
-    for (y = y0; y <= y2; y++) {
-        xa = x0 + (x2 - x0) * (y - y0) / (y2 - y0);
-        if (y < y1) xb = x0 + (x1 - x0) * (y - y0) / (y1 - y0);
-        else if (y2 != y1) xb = x1 + (x2 - x1) * (y - y1) / (y2 - y1);
-        else xb = x1;
-        if (xa > xb) { t = xa; xa = xb; xb = t; }
-        g_hline(xa, y, xb - xa + 1, c);
+    {
+        // the firmware fills it (corners on pixel centres, in 1/16 pixel);
+        // the bottom row and right edge are drawn too, like g_tri's outline
+        int v[9], r, dy = y2 > y0 ? 16 : 0;
+        v[0] = x0 * 16 + 8; v[1] = y0 * 16 + 8; v[2] = 0;
+        v[3] = x1 * 16 + 8; v[4] = y1 * 16 + 8; v[5] = 0;
+        v[6] = x2 * 16 + 8; v[7] = y2 * 16 + 8 + dy - 15; v[8] = 0;
+        r = fill_tri8(g_buf, 0, g__d(), v, c, 0);
+        if (r >= 0) g__mark(r >> 16, r & 65535);
     }
 }
 

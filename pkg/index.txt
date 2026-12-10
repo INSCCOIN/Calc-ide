@@ -39,7 +39,7 @@ files: c.c
 run: c.c
 
 name: calcfetch
-version: 1.0
+version: 1.1
 desc: calcfetch: your PicoCalc at a glance, like neofetch (chip, memory, SD, Wi-Fi...
 files: calcfetch.c settings.txt
 run: calcfetch.c
@@ -87,24 +87,27 @@ files: fmt.c
 run: fmt.c
 
 name: game
-version: 1.0
+version: 1.1
 desc: game.h: sprites, tile maps, double buffering, held keys, sound effects (+ Starf
 files: game.h starfall.c
 run: starfall.c
+needs-fw: 1.2
 
 name: gfx
-version: 1.0
+version: 1.1
 desc: gfx.h: circles, ellipses, polygons, fills, clipping, gradients, big text, BMPs
 files: gfx.h gfxdemo.c
 run: gfxdemo.c
 needs: game
+needs-fw: 1.2
 
 name: gfx3d
-version: 1.0
+version: 1.1
 desc: gfx3d.h: filled, lit 3D with a depth buffer; shapes, .obj files, camera
 files: demo3d.c gfx3d.h
 run: demo3d.c
 needs: gfx
+needs-fw: 1.2
 
 name: ha
 version: 1.0

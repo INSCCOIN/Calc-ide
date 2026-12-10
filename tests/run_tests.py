@@ -117,6 +117,11 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v11_test.py")], capture_output=True, timeout=600)
     report(r.returncode == 0, "1.1: wifi clocks, pkg commands, sysinfo, gfx, gfx3d, calcfetch", (r.stdout + r.stderr).decode()[-3000:])
 
+    # 1.2: prompt codes, packages at power-on, autoremove, publish, needs-fw, fill_tri8/hline8/show8, d3_smooth
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v12_test.py")], capture_output=True, timeout=600)
+    report(r.returncode == 0, "1.2: prompt codes, boot packages, autoremove, publish, needs-fw, drawing built-ins, smooth 3D",
+           (r.stdout + r.stderr).decode()[-3000:])
+
     # 0.66: malloc, the Wi-Fi reserve, the code cache, update notes/older firmware, game, wifitool
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v066_test.py")], capture_output=True, timeout=600)
     report(r.returncode == 0, "0.66: malloc, Wi-Fi reserve, code cache, update notes and older firmware, blit/keydown, game, wifitool",

@@ -8,7 +8,10 @@
 //   g_clear(c)  g_pset(x, y, c)  g_get(x, y)  g_rect(x, y, w, h, c)
 //   g_box(x, y, w, h, c)     an outline        g_line(x0, y0, x1, y1, c)
 //   g_text(x, y, "SCORE 10", c)  3x5 letters (A-Z 0-9 and .:-!?/+)
-//   g_show()                 send the changed part of the buffer to the screen
+//   g_show()                 send the changed part of the buffer to the screen:
+//                            only the pixels that differ from the last frame
+//   g_redraw()               send the whole buffer next time (after drawing
+//                            on the screen yourself)
 //   g_frame(30)              g_show(), then wait for the next of 30 frames a
 //                            second; also runs the sound effects. Returns the
 //                            milliseconds the frame took before waiting.
@@ -72,6 +75,8 @@ int g_w, g_h, g_scale = 1;
 unsigned short g_pal[256];
 int g_dirty0 = 99999, g_dirty1 = -1;    // rows changed since g_show
 int g_ox, g_oy;                 // where the buffer sits on the screen
+unsigned char *g_last;          // what the screen shows now, for g_show to compare
+static unsigned short g__lastpal[256];
 
 static int g__frame_t;
 static int g__sfx_t0, g__sfx_ms, g__sfx_f0, g__sfx_f1, g__sfx_noise;
@@ -96,7 +101,9 @@ int g_init(int w, int h, int scale)
     if (w * scale > 320) w = 320 / scale;
     if (h * scale > 320) h = 320 / scale;
     if (g_buf) free(g_buf);
+    if (g_last) free(g_last);
     g_buf = malloc(w * h);
+    g_last = malloc(w * h);     // no room for it: g_show sends whole rows
     if (!g_buf) { printf("game: not enough memory for a %dx%d screen\n", w, h); exit(1); }
     g_w = w; g_h = h; g_scale = scale;
     g_ox = (320 - w * scale) / 2;
@@ -184,10 +191,27 @@ int g_text(int x, int y, char *s, int c)
     return x;
 }
 
+void g_redraw(void)
+{
+    g__lastpal[0] = (unsigned short)~g_pal[0];   // makes g_show send it all
+    g__mark(0, g_h - 1);
+}
+
 void g_show(void)
 {
-    if (g_dirty1 >= g_dirty0)
+    int full = !g_last;
+    if (g_last && memcmp(g__lastpal, g_pal, sizeof g_pal)) {   // new colours: everything changes
+        memcpy(g__lastpal, g_pal, sizeof g_pal);
+        g__mark(0, g_h - 1);
+        full = 1;
+    }
+    if (g_dirty1 >= g_dirty0 && !full)
+        show8(g_ox, g_oy + g_dirty0 * g_scale, g_w, g_dirty1 - g_dirty0 + 1, g_buf + g_dirty0 * g_w,
+              g_last + g_dirty0 * g_w, g_pal, g_scale);
+    else if (g_dirty1 >= g_dirty0) {
+        if (g_last) memcpy(g_last + g_dirty0 * g_w, g_buf + g_dirty0 * g_w, (g_dirty1 - g_dirty0 + 1) * g_w);
         blit8(g_ox, g_oy + g_dirty0 * g_scale, g_w, g_dirty1 - g_dirty0 + 1, g_buf + g_dirty0 * g_w, g_pal, g_scale);
+    }
     g_dirty0 = 99999;
     g_dirty1 = -1;
 }

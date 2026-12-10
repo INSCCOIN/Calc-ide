@@ -7,6 +7,7 @@ Each folder pkg/NAME/ is one package. Its pkg.txt gives:
     run: main.c          (optional: compiled to /bin/NAME.cbc on install)
     needs: other-pkg     (optional: installed first)
     data: events.txt     (optional: files the user edits; kept on upgrade and remove)
+    needs-fw: 1.2        (optional: the oldest CalcIDE firmware it works with)
 Every other file in the folder (and its subfolders) is part of the package.
 
     tools/make_pkg_index.py           write pkg/index.txt
@@ -69,6 +70,8 @@ def build():
                 if f not in files:
                     errors.append(f"{name}: data: {f} is not in the folder")
             out.append(f"data: {meta['data']}")
+        if meta.get("needs-fw"):
+            out.append(f"needs-fw: {meta['needs-fw']}")
         out.append("")
     return "\n".join(out), errors
 

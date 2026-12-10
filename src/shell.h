@@ -2,7 +2,7 @@
 #ifndef SHELL_H
 #define SHELL_H
 
-#define CALCIDE_VERSION "1.1"
+#define CALCIDE_VERSION "1.2"
 
 #define PKG_DIR   "/bin/pkg"                 /* installed packages */
 #define PKG_CMDS  PKG_DIR "/commands.txt"    /* their commands */

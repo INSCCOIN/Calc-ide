@@ -177,6 +177,9 @@ Everything below is always declared, so `#include` lines are optional. The full 
 | `int rgb(int r, int g, int b)` | make an RGB565 colour |
 | `void blit(x, y, w, h, void *px)` | copy `w`×`h` RGB565 pixels (`unsigned short`) to the panel at once, clipped to the screen |
 | `void blit8(x, y, w, h, void *px, void *pal, int scale)` | the same from 8-bit colour numbers through a palette of 256 RGB565 values, each pixel drawn `scale`×`scale` (the `game` package's double buffer) |
+| `int show8(x, y, w, h, void *px, void *prev, void *pal, int scale)` | like `blit8`, but sends only what differs from `prev` (the last frame, same size), then updates `prev`. Returns the pixels sent (1.2) |
+| `int fill_tri8(void *buf, void *zbuf, int *dim, int *v, int c, int smooth)` | a filled triangle in an 8-bit buffer. `dim` = {w, h, clip x0, y0, x1, y1}. `v` = x, y (in 1/16 pixel) and depth for each corner; with `smooth`, three more ints: a shade for each corner in 1/256 colour steps, added to `c`. `zbuf` (unsigned short, bigger is nearer) may be 0. Returns the rows drawn as `(first << 16) \| last`, or -1 (1.2) |
+| `int hline8(void *buf, int *dim, int x, int y, int len, int c)` | one clipped row in an 8-bit buffer; 1 if anything was drawn (1.2) |
 | `int keydown(int key)` | 1 while a key is held down (`'a'`, `' '`, `KEY_LEFT` …); for games |
 | `int play(char *notes)` | play a tune on the 4-channel synthesizer: `play("T140 ISQ L8 C4 E4 G4 C5/2 \| K SN K SN")`, or a song file with `play("@/bin/pkg/songs/ode.song")` (see the synthesizer section in commands.md, and [SONGS.md](SONGS.md) for a tutorial and the `jukebox.c` demo); 0, or -1 for a bad song |
 | `int play_wav(char *path)` | play a PCM `.wav` (8/16-bit, mono/stereo, up to 48 kHz); 0 or -1 |

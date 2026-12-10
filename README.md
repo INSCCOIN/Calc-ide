@@ -1,4 +1,4 @@
-# CalcIDE 1.1
+# CalcIDE 1.2
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -25,6 +25,24 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Settings](docs/settings.png)<br>`settings` (a package) | ![Packages](docs/pkg.png)<br>`pkg` |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
+
+## CalcIDE 1.2
+
+1.2 updates 1.0 and 1.1 in place: run `update` (or flash the `.uf2`), then `pkg update`.
+
+- **Faster drawing, done by the firmware.** Three new built-ins do the pixel work that C programs did before:
+  - `fill_tri8` fills a triangle in an 8-bit buffer. It can test and write a depth buffer, and it can blend a shade across the triangle.
+  - `hline8` draws one clipped row.
+  - `show8` sends only the parts of a picture that changed since the last frame.
+
+  `gfx` and `gfx3d` use the first two, and `game.h`'s `g_show()` uses `show8`, so games and animations send less to the screen. The `gfx3d` demo draws 100 frames in about 0.1 s on a PC, down from about 0.24 s in 1.1. On the PicoCalc it should be faster by a similar amount, but that hasn't been measured yet.
+- **Smooth shading in 3D.** `d3_smooth(1)` works out the light at each corner and blends it across the triangle (Gouraud shading), so spheres, toruses and cylinders look round. **S** turns it on and off in the demo. Corner normals are made once for each mesh; call `d3_normals(m)` after you move its vertices.
+- **calcfetch at power-on:** turn on *Package: calcfetch → At power-on* in `settings` (or `setting calcfetch boot 1`). Any package can do the same with a `boot` setting.
+- **Battery and clock in the prompt:** `$t` is the time (HH:MM), `$d` the date, `$b` the battery (with `+` while charging), and `$$` a `$`. For example: `set prompt "[$t $b] $p$g"`.
+- **pkg:**
+  - `pkg autoremove` removes packages that were only installed because another package needed them, once nothing needs them any more. `installed.txt` marks those packages `auto`.
+  - `pkg publish FOLDER` checks a package, then writes its index entry (`index-entry.txt`) ready to add to the repository. It warns you if the version hasn't been raised.
+  - `needs-fw: 1.2` in `pkg.txt` sets the oldest firmware a package works with. Older firmware says so clearly instead of failing to compile. `game`, `gfx` and `gfx3d` 1.1 need 1.2.
 
 ## CalcIDE 1.1
 
@@ -128,13 +146,13 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-1.1-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi) |
-| `calcide-1.1-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), no networking |
-| `calcide-1.1-rp2040w.uf2` | PicoCalc with a **Raspberry Pi Pico W** (RP2040 + Wi-Fi) |
-| `calcide-1.1-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico** (RP2040), no networking |
-| `calcide-1.1-*.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-1.2-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi) |
+| `calcide-1.2-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), no networking |
+| `calcide-1.2-rp2040w.uf2` | PicoCalc with a **Raspberry Pi Pico W** (RP2040 + Wi-Fi) |
+| `calcide-1.2-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico** (RP2040), no networking |
+| `calcide-1.2-*.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-1.1.zip` | Everything above, the source, the documentation, and `sdcard/` (the packages, for an SD card) |
+| `calcide-1.2.zip` | Everything above, the source, the documentation, and `sdcard/` (the packages, for an SD card) |
 
 Hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, `bootsel` does the same without opening the case.
 
@@ -293,7 +311,7 @@ Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: fil
 | `code_cache_kb` | 256 | flash for running programs in place, 0 = off (after a restart) |
 | `history` | 32 | shell history lines (up to 200) |
 | `history_save` | 1 | keep the history in `/calcide/history.txt` (16 KB at most) |
-| `prompt` | `$p> ` | `$p` = current directory, `$g` = `>` |
+| `prompt` | `$p> ` | `$p` = current directory, `$g` = `>`, `$t` = time, `$d` = date, `$b` = battery, `$$` = `$` |
 | `home` | `/` | start-up directory |
 | `autoexec` | | a command run at boot (an alias can chain several) |
 | `alias.NAME` | | `alias.ll = ls -l` |
@@ -400,6 +418,7 @@ This runs 48 checks:
 - Networking against local servers: `wget` (plain, chunked, redirects, HTTPS with a test CA) and sockets from C.
 - `pkg` against a local repository (dependencies, upgrades, unsafe file names, remove), `update` (checksums, sizes, notes, older and same versions), the clock against a fake NTP server, and every package in `pkg/` compiling.
 - Pipes and scripts, settings (and the `settings` package), cron, the debugger, `fmt` and the `c` prompt as packages, `malloc` under random use, the Wi-Fi reserve, the code cache, `blit`/`keydown`, and the `game`, `wifitool`, `mqtt`, `notify`, `ha`, `rss`, `units`, `db`, `zip`, `basic`, `browse` and `mail` packages.
+- 1.2: the prompt codes, packages run at power-on, `pkg autoremove`/`publish`/`needs-fw`, `fill_tri8`, `hline8` and `show8` (depth, shading, clipping, only what changed), and smooth shading in `gfx3d`.
 - 1.1: the clocks in `wifi status`, `pkg new`/`check`/`files`/`outdated` and the hints, `sysinfo()`, find and replace and split view in the editor, the settings app's arrows, help and resets, and the `gfx`, `gfx3d` and `calcfetch` packages (a 3D frame is checked for depth and lighting).
 
 The error recovery was also fuzzed during development with 1,600 randomly broken programs, with no crashes or hangs. On 120 of them, the native and self-hosted compilers gave identical messages.

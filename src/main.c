@@ -76,7 +76,10 @@ int calcide_main(void)
     update_boot_ok();                   /* it got this far: the firmware works */
     if (!hal_safe_mode() || hal_batch()) netcmds_boot();   /* boot_join, boot_clock, boot_update */
     if (hal_safe_mode() && !hal_batch()) con_puts("Safe mode (Esc at boot): clock and autoexec skipped\n");
-    else if (g_conf.autoexec[0]) shell_exec(g_conf.autoexec);
+    else {
+        if (g_conf.autoexec[0]) shell_exec(g_conf.autoexec);
+        pkg_boot();                     /* packages set to run at power-on (calcfetch...) */
+    }
     con_flush();
     shell_main();
     con_flush();

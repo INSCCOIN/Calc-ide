@@ -178,10 +178,10 @@ def test_update(work):
 
     open(os.path.join(sd, "old.bin"), "wb").write(b"\0" * 5000 + b"CALCIDE-FW-ID:v=0.60;b=pc;" + b"\0" * 9000)
     open(os.path.join(sd, "plain.bin"), "wb").write(b"\0" * 3000)
-    open(os.path.join(sd, "same.bin"), "wb").write(b"\0" * 4090 + b"CALCIDE-FW-ID:v=1.1;b=pc;" + b"\0" * 100)
+    open(os.path.join(sd, "same.bin"), "wb").write(b"\0" * 4090 + b"CALCIDE-FW-ID:v=1.2;b=pc;" + b"\0" * 100)
     fwout = os.path.join(work, "fw-out.bin")
     out = env_run(sd, "update file old.bin -y\nn\nupdate file plain.bin\nn\nupdate file same.bin\nn\n", {})
-    check("update file: an older version asks first, even with -y", "0.60 is OLDER than this firmware (1.1)" in out
+    check("update file: an older version asks first, even with -y", "0.60 is OLDER than this firmware (1.2)" in out
           and "Go back to the older version?" in out and out.count("Not installed.") >= 2, out[-1500:])
     check("update file: no version tag asks first", "does not say its version" in out, out[-1500:])
     check("update file: the same version asks first", "That is the version you have." in out and "Install it again?" in out, out[-1500:])
@@ -191,7 +191,7 @@ def test_update(work):
     out = env_run(sd, "update file old.bin --older -y\n", {"CALCIDE_FW_OUT": fwout})
     check("update file --older -y: no questions", "firmware installed to" in out and "?" not in out.split("old.bin")[-1].split("[firmware")[0], out[-800:])
     out = run(sd, "version\n")
-    check("version: 1.1", "CalcIDE 1.1" in out, out[-300:])
+    check("version: 1.2", "CalcIDE 1.2" in out, out[-300:])
 
 
 def test_packages(work):

@@ -27,6 +27,12 @@
 //   d3_point(x, y, z, c, size)              a dot (stars, particles)
 //   d3_project(x, y, z, &sx, &sy)           where a point lands (1 if seen)
 //   d3_wire(1)                              wireframe instead of filled
+//   d3_smooth(1)                            smooth (Gouraud) shading: light
+//                                           worked out at each corner and blended
+//                                           across; d3_smooth(0) flat faces again.
+//                                           It uses the mesh's corner normals
+//                                           (made once; d3_normals(m) after you
+//                                           move its vertices)
 //   d3_tris                                 triangles drawn since d3_clear
 // Colours: 8 hues of 16 shades (palette 128-255), D3_RED, D3_GREEN,
 // D3_BLUE, D3_YELLOW, D3_CYAN, D3_MAGENTA, D3_WHITE, D3_ORANGE; change one
@@ -50,10 +56,11 @@ typedef struct {
     float *v;               // x y z for each vertex
     int *f;                 // a b c (vertex numbers) for each triangle
     unsigned char *hue;     // a hue for each triangle
+    float *vn;              // a normal for each vertex (d3_smooth), made when needed
 } Mesh;
 
 unsigned short *d3_z;       // depth: bigger is nearer, 0 = nothing
-int d3_tris, d3__wire;
+int d3_tris, d3__wire, d3__smooth;
 float d3__cam[3], d3__view[9], d3__focal = 138.0f, d3__fov = 60.0f;
 float d3__light[3] = {0.4f, 0.8f, -0.45f}, d3__amb = 0.25f;
 float *d3__tv;              // vertices in camera space
@@ -109,6 +116,8 @@ void d3_light(float dx, float dy, float dz)
 
 void d3_ambient(float a) { d3__amb = a < 0 ? 0 : a > 1 ? 1 : a; }
 void d3_wire(int on) { d3__wire = on; }
+void d3_smooth(int on) { d3__smooth = on; }
+void d3_normals(Mesh *m);
 
 int d3_init(int w, int h, int scale)
 {
@@ -169,59 +178,22 @@ int d3_project(float x, float y, float z, int *sx, int *sy)
 }
 
 // ---- the rasteriser: one triangle, screen x, y and depth (1/z) ----
-static void d3__fill(float x0, float y0, float d0, float x1, float y1, float d1, float x2, float y2, float d2, int c)
+// a screen triangle: x, y, depth and shade (0-15) for each corner, into the
+// colour and depth buffers. The firmware (1.2) does the pixels.
+int d3__fv[12];
+static void d3__fill(float *p0, float *p1, float *p2, int c)
 {
-    float t;
-    int y, ys, ye;
-    if (y0 > y1) { t = y0; y0 = y1; y1 = t; t = x0; x0 = x1; x1 = t; t = d0; d0 = d1; d1 = t; }
-    if (y0 > y2) { t = y0; y0 = y2; y2 = t; t = x0; x0 = x2; x2 = t; t = d0; d0 = d2; d2 = t; }
-    if (y1 > y2) { t = y1; y1 = y2; y2 = t; t = x1; x1 = x2; x2 = t; t = d1; d1 = d2; d2 = t; }
-    if (y2 - y0 < 0.001f) return;
-    ys = (int)ceilf(y0);
-    ye = (int)ceilf(y2) - 1;
-    if (ys < 0) ys = 0;
-    if (ye > g_h - 1) ye = g_h - 1;
-    for (y = ys; y <= ye; y++) {
-        float fy = (float)y, a = (fy - y0) / (y2 - y0), b, xa, xb, da, db, dd;
-        int xs, xe, i, zi, dz, row;
-        unsigned short *zp;
-        unsigned char *cp;
-        xa = x0 + (x2 - x0) * a;
-        da = d0 + (d2 - d0) * a;
-        if (fy < y1) {
-            if (y1 - y0 < 0.001f) continue;
-            b = (fy - y0) / (y1 - y0);
-            xb = x0 + (x1 - x0) * b;
-            db = d0 + (d1 - d0) * b;
-        } else {
-            if (y2 - y1 < 0.001f) { xb = x1; db = d1; }
-            else {
-                b = (fy - y1) / (y2 - y1);
-                xb = x1 + (x2 - x1) * b;
-                db = d1 + (d2 - d1) * b;
-            }
-        }
-        if (xa > xb) { t = xa; xa = xb; xb = t; t = da; da = db; db = t; }
-        xs = (int)ceilf(xa);
-        xe = (int)ceilf(xb) - 1;
-        dd = xb - xa > 0.001f ? (db - da) / (xb - xa) : 0;
-        if (xs < 0) xs = 0;
-        if (xe > g_w - 1) xe = g_w - 1;
-        if (xe < xs) continue;
-        zi = (int)((da + (xs - xa) * dd) * 256.0f);
-        dz = (int)(dd * 256.0f);
-        row = y * g_w + xs;
-        zp = d3_z + row;
-        cp = g_buf + row;
-        for (i = xs; i <= xe; i++) {
-            int z = zi >> 8;
-            if (z > *zp) { *zp = (unsigned short)z; *cp = (unsigned char)c; }
-            zi += dz;
-            zp++;
-            cp++;
-        }
-        g__mark(y, y);
+    float *p[3];
+    int i, r;
+    p[0] = p0; p[1] = p1; p[2] = p2;
+    for (i = 0; i < 3; i++) {
+        d3__fv[i * 3] = (int)(p[i][0] * 16.0f) + 8;
+        d3__fv[i * 3 + 1] = (int)(p[i][1] * 16.0f) + 8;
+        d3__fv[i * 3 + 2] = (int)p[i][2];
+        d3__fv[9 + i] = (int)(p[i][3] * 256.0f);
     }
+    r = fill_tri8(g_buf, d3_z, g__d(), d3__fv, c, d3__smooth);
+    if (r >= 0) g__mark(r >> 16, r & 65535);
 }
 
 static float d3__depth(float z) { float d = 65000.0f * D3_NEAR / z; return d > 65000.0f ? 65000.0f : d < 1 ? 1 : d; }
@@ -229,31 +201,32 @@ static float d3__depth(float z) { float d = 65000.0f * D3_NEAR / z; return d > 6
 // a camera-space triangle: clip at the near plane, project, fill
 static void d3__tri_cam(float *a, float *b, float *c, int col)
 {
-    float p[4][3], *in[3], sx[4], sy[4], sd[4];
+    float p[4][4], *in[3], q[4][4];
     int n = 0, i, j;
     in[0] = a; in[1] = b; in[2] = c;
     for (i = 0; i < 3; i++) {           // Sutherland-Hodgman against z = near
         float *s = in[i], *e = in[(i + 1) % 3];
         int sin_ = s[2] >= D3_NEAR, ein = e[2] >= D3_NEAR;
-        if (sin_) { p[n][0] = s[0]; p[n][1] = s[1]; p[n][2] = s[2]; n++; }
+        if (sin_) { for (j = 0; j < 4; j++) p[n][j] = s[j]; n++; }
         if (sin_ != ein) {
             float t = (D3_NEAR - s[2]) / (e[2] - s[2]);
-            for (j = 0; j < 3; j++) p[n][j] = s[j] + (e[j] - s[j]) * t;
+            for (j = 0; j < 4; j++) p[n][j] = s[j] + (e[j] - s[j]) * t;
             p[n][2] = D3_NEAR;
             n++;
         }
     }
     if (n < 3) return;
     for (i = 0; i < n; i++) {
-        sx[i] = g_w / 2 + p[i][0] / p[i][2] * d3__focal;
-        sy[i] = g_h / 2 - p[i][1] / p[i][2] * d3__focal;
-        sd[i] = d3__depth(p[i][2]);
+        q[i][0] = g_w / 2 + p[i][0] / p[i][2] * d3__focal;
+        q[i][1] = g_h / 2 - p[i][1] / p[i][2] * d3__focal;
+        q[i][2] = d3__depth(p[i][2]);
+        q[i][3] = p[i][3];
     }
     if (d3__wire) {
-        for (i = 0; i < n; i++) g_cline((int)sx[i], (int)sy[i], (int)sx[(i + 1) % n], (int)sy[(i + 1) % n], col);
+        for (i = 0; i < n; i++) g_cline((int)q[i][0], (int)q[i][1], (int)q[(i + 1) % n][0], (int)q[(i + 1) % n][1], col);
     } else {
-        d3__fill(sx[0], sy[0], sd[0], sx[1], sy[1], sd[1], sx[2], sy[2], sd[2], col);
-        if (n == 4) d3__fill(sx[0], sy[0], sd[0], sx[2], sy[2], sd[2], sx[3], sy[3], sd[3], col);
+        d3__fill(q[0], q[1], q[2], col);
+        if (n == 4) d3__fill(q[0], q[2], q[3], col);
     }
     d3_tris++;
 }
@@ -264,9 +237,10 @@ void d3_draw(Mesh *m, float x, float y, float z, float rx, float ry, float rz, f
     float cz = cosf(rz * k), sz = sinf(rz * k), r[9], lc[3], *tv;
     int i;
     if (!m || !m->nv) return;
-    if (m->nv * 3 > d3__tvcap) {
+    if (d3__smooth && !m->vn) d3_normals(m);
+    if (m->nv * 4 > d3__tvcap) {
         free(d3__tv);
-        d3__tvcap = m->nv * 3;
+        d3__tvcap = m->nv * 4;
         d3__tv = malloc(d3__tvcap * sizeof(float));
         if (!d3__tv) { d3__tvcap = 0; return; }
     }
@@ -280,7 +254,16 @@ void d3_draw(Mesh *m, float x, float y, float z, float rx, float ry, float rz, f
         wx = (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]) * s + x;
         wy = (r[3] * v[0] + r[4] * v[1] + r[5] * v[2]) * s + y;
         wz = (r[6] * v[0] + r[7] * v[1] + r[8] * v[2]) * s + z;
-        d3__to_cam(wx, wy, wz, tv + i * 3);
+        d3__to_cam(wx, wy, wz, tv + i * 4);
+        tv[i * 4 + 3] = 0;
+        if (d3__smooth && m->vn) {      // light at this corner, 0-15
+            float *q = m->vn + i * 3, l;
+            l = (r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) * d3__light[0]
+              + (r[3] * q[0] + r[4] * q[1] + r[5] * q[2]) * d3__light[1]
+              + (r[6] * q[0] + r[7] * q[1] + r[8] * q[2]) * d3__light[2];
+            if (l < 0) l = 0;
+            tv[i * 4 + 3] = (d3__amb + (1 - d3__amb) * l) * 15.0f;
+        }
     }
     // the light, turned like the camera
     lc[0] = d3__view[0] * d3__light[0] + d3__view[1] * d3__light[1] + d3__view[2] * d3__light[2];
@@ -288,7 +271,7 @@ void d3_draw(Mesh *m, float x, float y, float z, float rx, float ry, float rz, f
     lc[2] = d3__view[6] * d3__light[0] + d3__view[7] * d3__light[1] + d3__view[8] * d3__light[2];
     for (i = 0; i < m->nf; i++) {
         int *f = m->f + i * 3;
-        float *a = tv + f[0] * 3, *b = tv + f[1] * 3, *c = tv + f[2] * 3;
+        float *a = tv + f[0] * 4, *b = tv + f[1] * 4, *c = tv + f[2] * 4;
         float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
         float vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         float n[3], l;
@@ -298,6 +281,7 @@ void d3_draw(Mesh *m, float x, float y, float z, float rx, float ry, float rz, f
         n[1] = uz * vx - ux * vz;
         n[2] = ux * vy - uy * vx;
         if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] >= 0) continue;    // facing away
+        if (d3__smooth && m->vn) { d3__tri_cam(a, b, c, 128 + (m->hue[i] & 7) * 16); continue; }
         d3__norm(n);
         l = n[0] * lc[0] + n[1] * lc[1] + n[2] * lc[2];
         if (l < 0) l = 0;
@@ -361,9 +345,34 @@ Mesh *d3_mesh(int nv, int nf)
     return m;
 }
 
+// a normal at each vertex: the faces around it, added up (bigger faces count more)
+void d3_normals(Mesh *m)
+{
+    int i, j;
+    if (!m) return;
+    if (!m->vn) m->vn = calloc(m->nv * 3 + 1, sizeof(float));
+    if (!m->vn) return;
+    memset(m->vn, 0, m->nv * 3 * sizeof(float));
+    for (i = 0; i < m->nf; i++) {
+        int *f = m->f + i * 3;
+        float *a = m->v + f[0] * 3, *b = m->v + f[1] * 3, *c = m->v + f[2] * 3, n[3];
+        float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        float vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        n[0] = uy * vz - uz * vy;
+        n[1] = uz * vx - ux * vz;
+        n[2] = ux * vy - uy * vx;
+        for (j = 0; j < 3; j++) {
+            float *o = m->vn + f[j] * 3;
+            o[0] += n[0]; o[1] += n[1]; o[2] += n[2];
+        }
+    }
+    for (i = 0; i < m->nv; i++) d3__norm(m->vn + i * 3);
+}
+
 void d3_free(Mesh *m)
 {
     if (!m) return;
+    free(m->vn);
     free(m->v);
     free(m->f);
     free(m->hue);

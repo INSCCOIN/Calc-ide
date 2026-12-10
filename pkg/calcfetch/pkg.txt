@@ -1,3 +1,3 @@
-version: 1.0
+version: 1.1
 desc: calcfetch: your PicoCalc at a glance, like neofetch (chip, memory, SD, Wi-Fi...)
 run: calcfetch.c

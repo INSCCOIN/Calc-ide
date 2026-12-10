@@ -110,8 +110,8 @@ def main():
         check("gfx3d brings gfx and game", "installing game" in out and "installing gfx " in out
               and "type 'gfx3d' to run it" in out, out[-1500:])
         check("gfx: shapes, fill, flood, clip", "disc 4 poly 9 flood 13 clip 12 0 tri 8 rgb 224" in out, out[-800:])
-        check("sysinfo", "version=1.1" in out and "chip=host" in out and "ram=1" in out and "bad=-1" in out, out[-800:])
-        check("calcfetch", "calc@picocalc" in out and "OS: CalcIDE 1.1" in out and "Memory:" in out, out[-1500:])
+        check("sysinfo", "version=1.2" in out and "chip=host" in out and "ram=1" in out and "bad=-1" in out, out[-800:])
+        check("calcfetch", "calc@picocalc" in out and "OS: CalcIDE 1.2" in out and "Memory:" in out, out[-1500:])
         fb = os.path.join(work, "fb.raw")
         out = env_run(sd, "cc /d.c\nrun /d.cbc\n", {"CALCIDE_FB": fb})
         check("gfx3d: an .obj file", "obj 4 2" in out, out[-800:])

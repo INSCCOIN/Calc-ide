@@ -395,6 +395,7 @@ The keys are listed in the README under *Settings: settings.conf*. Some examples
 /> set keyword_color lightred
 /> set autoexec ex
 /> set prompt $p$g
+/> set prompt "[$t $b] $p$g"     (time and battery: [14:05 87%] /> )
 /> set vm_mem_kb 128
 /> set break_key esc
 /> set splash_image /pics/boot.bmp
@@ -421,6 +422,8 @@ The keys are listed in the README under *Settings: settings.conf*. Some examples
 | `pkg reinstall NAME...` | Install again, even when it is up to date. |
 | `pkg new NAME` | A package folder to start from, in the current folder: `pkg.txt` and `NAME.c`. |
 | `pkg check FOLDER` | Is a package folder ready? Reads its `pkg.txt`, checks what it `needs`, and compiles its program. |
+| `pkg publish FOLDER` | Checks it, then writes its entry for `pkg/index.txt` to `FOLDER/index-entry.txt` (and shows it), ready to commit. |
+| `pkg autoremove [-y]` | Removes packages that came in only because another needed them, once nothing needs them. |
 | `setting PKG [KEY [VALUE]]` | Show or change a package's settings. |
 
 A mistyped name gets a suggestion (`did you mean: snake?`), and typing a command that a package you haven't installed would bring says so (`pkg install snake`). `pkg info` also shows the installed size and which packages need it.

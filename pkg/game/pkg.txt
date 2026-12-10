@@ -1,3 +1,4 @@
-version: 1.0
+version: 1.1
 desc: game.h: sprites, tile maps, double buffering, held keys, sound effects (+ Starfall)
 run: starfall.c
+needs-fw: 1.2

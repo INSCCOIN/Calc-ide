@@ -7,6 +7,7 @@ int  c_net(int argc, char **argv);
 int  c_wget(int argc, char **argv);
 int  c_date(int argc, char **argv);
 int  c_pkg(int argc, char **argv);
+void pkg_boot(void);                    /* run packages set to start at power-on */
 int  pkg_hint(const char *cmd, char *pkgname, int cap);   /* a package that brings this command */
 int  c_update(int argc, char **argv);
 

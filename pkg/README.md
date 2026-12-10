@@ -25,12 +25,16 @@ pkg/
    run: main.c
    needs: other-package
    data: saves.txt
+   needs-fw: 1.2
    ```
 
    - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/pkg/NAME/NAME.cbc`, listed in `/bin/pkg/commands.txt`, so typing `NAME` runs it.
    - `needs:` (optional): packages to install first, separated by spaces.
    - `data:` (optional): files that belong to the user once installed (separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
-   On the PicoCalc, `pkg new NAME` makes this folder for you, `pkg check NAME` checks it and compiles it, and `pkg install /path/NAME` installs it.
+   - `needs-fw:` (optional): the oldest CalcIDE firmware it works with. Older firmware refuses to install it and says why.
+   - A setting called `boot` (in its `settings.txt`) set to 1 makes the package's program run at power-on, like `calcfetch`.
+
+   On the PicoCalc, `pkg new NAME` makes this folder for you, `pkg check NAME` checks it and compiles it, `pkg install /path/NAME` installs it, and `pkg publish /path/NAME` writes its index entry.
 4. Check that it compiles on the PC build:
 
    ```bash

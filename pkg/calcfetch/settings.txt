@@ -1,4 +1,5 @@
 # label | key | type | default | help
+At power-on | boot | bool | 0 | show calcfetch every time the PicoCalc starts
 Picture | logo | bool | 1 | show the calculator picture on the left
 Label colour | color | choice lightcyan,lightgreen,yellow,lightmagenta,lightred,lightblue,white | lightcyan | the colour of the names and the picture
 Network | network | bool | 1 | show the Wi-Fi lines
