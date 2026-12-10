@@ -1,15 +1,14 @@
 # CalcIDE firmware for the update command (made by tools/make_dist.sh)
-version 1.0
-notes lean core, faster VM and compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card.
-note - the VM runs from RAM; programs run 1.2x to 1.6x fewer VM instructions (1.6x when the compiler compiles itself)
-note - the firmware is about 300 KB smaller and leaves more RAM free
-note - settings, fm, top, fmt, c, xfer, play, themes and examples are packages: pkg install classic
-note - packages live in /bin/pkg/NAME; their commands work at once and go when removed
-note - new built-ins for packages: system, exec_after, conf_key, usb_read/write, listdir, stat_path
-note - Pico W (RP2040 + Wi-Fi) is supported
-note - encryption, learn, httpd, share, make and the SD boot builds are gone
-note - 1.0 wants a fresh flash and a freshly formatted SD card
-file rp2350w calcide-1.0-rp2350w.bin 787280 fb0ea009e90232c27dbe5024a84038447fea4bf72b84870d530d41e25c4ba7a6
-file rp2350 calcide-1.0-rp2350.bin 379984 c44d47d36bdd8b783dc52d205c36220bc60a000aa8b8643b6a33952fdd65066b
-file rp2040w calcide-1.0-rp2040w.bin 808588 46d0dafb54ad4571edfd31b1dfef5fc796b2e48fbff03f62ae87b09d47d3bb7f
-file rp2040 calcide-1.0-rp2040.bin 391908 9498538f0808d22b9723036e25592c196413560deb8fd63b46509a089882cef6
+version 1.1
+notes Wi-Fi fix, editor find and replace and split view, new settings app, pkg new/check/files/outdated, gfx, gfx3d and calcfetch packages. Updates 1.0 in place.
+note - Wi-Fi works at every CPU speed (the radio's clock now follows the CPU's); wifi status shows both clocks
+note - editor: F4 / Ctrl+Y find and replace (one at a time or all), F2 / Ctrl+P split view with two files, Ctrl+E switches
+note - settings (pkg update settings): sections, arrows change any value, H explains a setting, R and D reset to defaults, colours preview live
+note - pkg: new, check, files, outdated, reinstall; 'did you mean'; an unknown command names the package that brings it
+note - new packages: gfx (2D shapes, fills, clipping, gradients, BMPs), gfx3d (filled, lit 3D with a depth buffer), calcfetch
+note - new built-in: sysinfo(key, buf, max)
+note - no reflash or format needed: update from 1.0, then pkg update
+file rp2350w calcide-1.1-rp2350w.bin 794904 9bf31132f5113bbd7b77b02c65d4990c604ea109b94003ead7c5c8e97fd81918
+file rp2350 calcide-1.1-rp2350.bin 387504 d7db3dcb611e2980a296ad3d679fbf2ed54844c086ae48c5dbc5e832f831661f
+file rp2040w calcide-1.1-rp2040w.bin 816532 f5516d6c180b95e64b89c50758b0587ec1c6255df75fac8b5991e30e1fd1e498
+file rp2040 calcide-1.1-rp2040.bin 399764 81c40d5c8b1bd9b590df6d079fcff655bb5295c0f745991f50a28d4a5c73971d
