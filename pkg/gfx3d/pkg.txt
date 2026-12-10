@@ -1,0 +1,4 @@
+version: 1.0
+desc: gfx3d.h: filled, lit 3D with a depth buffer; shapes, .obj files, camera
+run: demo3d.c
+needs: gfx

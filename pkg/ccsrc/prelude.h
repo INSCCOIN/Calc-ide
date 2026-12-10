@@ -285,6 +285,7 @@ char cc_prelude[] =
 "int usb_write(void *buf, int n) __sys(240);\n"
 "int listdir(char *path, char *buf, int max) __sys(241);\n"
 "int stat_path(char *path, int *info) __sys(242);\n"
+"int sysinfo(char *key, char *buf, int max) __sys(243);\n"
 "#define CRYPT_OVERHEAD 74\n"
 "#define NET_TIMEOUT -1\n"
 "#define NET_CLOSED -2\n"

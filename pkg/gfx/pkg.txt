@@ -1,0 +1,4 @@
+version: 1.0
+desc: gfx.h: circles, ellipses, polygons, fills, clipping, gradients, big text, BMPs
+run: gfxdemo.c
+needs: game

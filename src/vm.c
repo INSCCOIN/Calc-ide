@@ -868,6 +868,7 @@ enum {
     SYS_GETPASS = 226,
     SYS_BLIT = 230, SYS_BLIT8, SYS_KEYDOWN, SYS_WIFISCAN, SYS_WIFIINFO, SYS_DNS,
     SYS_SYSTEM, SYS_EXECAFTER, SYS_CONFKEY, SYS_USBREAD, SYS_USBWRITE, SYS_LISTDIR, SYS_STATPATH,
+    SYS_SYSINFO,
     SYS_COUNT
 };
 
@@ -1528,6 +1529,31 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
         if (!vfs_resolve(vstr(vm, a[0]), p) || !vfs_stat(p, &isdir, &sz)) return 0;
         if (a[1]) { SW(vm, (uint32_t)a[1], (uint32_t)isdir); SW(vm, (uint32_t)a[1] + 4, sz); }
         return 1;
+    }
+    case SYS_SYSINFO: {         /* sysinfo(key, buf, max): facts about the machine as text; length or -1 */
+        const char *k = vstr(vm, a[0]);
+        char v[64];
+        uint32_t t = 0, f = 0;
+        if (a[2] <= 0) return -1;
+        v[0] = 0;
+        if (!strcmp(k, "version")) snprintf(v, sizeof v, "%s", CALCIDE_VERSION);
+        else if (!strcmp(k, "chip")) snprintf(v, sizeof v, "%s", hal_chip());
+        else if (!strcmp(k, "ram_total")) snprintf(v, sizeof v, "%u", (unsigned)(hal_ram_total() / 1024));
+        else if (!strcmp(k, "ram_free")) snprintf(v, sizeof v, "%u", (unsigned)(hal_ram_free() / 1024));
+        else if (!strcmp(k, "sd_total") || !strcmp(k, "sd_free")) {
+            if (!vfs_mounted() || !vfs_space(&t, &f)) return -1;
+            snprintf(v, sizeof v, "%u", (unsigned)((k[3] == 't' ? t : f) / 1024));
+        } else if (!strcmp(k, "uptime")) snprintf(v, sizeof v, "%u", (unsigned)(hal_millis() / 1000));
+        else if (!strcmp(k, "cpu_khz")) snprintf(v, sizeof v, "%d", hal_cpu_khz());
+        else if (!strcmp(k, "radio_khz")) snprintf(v, sizeof v, "%u", (unsigned)net_radio_khz());
+        else if (!strcmp(k, "wifi")) snprintf(v, sizeof v, "%d", net_supported());
+        else if (!strcmp(k, "built")) snprintf(v, sizeof v, "%s", __DATE__);
+        else return -1;
+        {
+            char *o = (char *)vptr(vm, a[1], (uint32_t)a[2]);
+            snprintf(o, (size_t)a[2], "%s", v);
+            return (int32_t)strlen(o);
+        }
     }
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;

@@ -38,6 +38,12 @@ desc: a C prompt - type a line of C and it runs at once
 files: c.c
 run: c.c
 
+name: calcfetch
+version: 1.0
+desc: calcfetch: your PicoCalc at a glance, like neofetch (chip, memory, SD, Wi-Fi...
+files: calcfetch.c settings.txt
+run: calcfetch.c
+
 name: calendar
 version: 1.0
 desc: Month calendar; events in a text file; calendar remind for cron
@@ -85,6 +91,20 @@ version: 1.0
 desc: game.h: sprites, tile maps, double buffering, held keys, sound effects (+ Starf
 files: game.h starfall.c
 run: starfall.c
+
+name: gfx
+version: 1.0
+desc: gfx.h: circles, ellipses, polygons, fills, clipping, gradients, big text, BMPs
+files: gfx.h gfxdemo.c
+run: gfxdemo.c
+needs: game
+
+name: gfx3d
+version: 1.0
+desc: gfx3d.h: filled, lit 3D with a depth buffer; shapes, .obj files, camera
+files: demo3d.c gfx3d.h
+run: demo3d.c
+needs: gfx
 
 name: ha
 version: 1.0
@@ -154,8 +174,8 @@ run: rss.c
 needs: notify
 
 name: settings
-version: 1.0
-desc: the settings app: every OS, memory, CPU, keyboard, Wi-Fi and package setting
+version: 1.1
+desc: settings in sections: arrows change, H help, R/D reset, live colour preview
 files: settings.c
 run: settings.c
 

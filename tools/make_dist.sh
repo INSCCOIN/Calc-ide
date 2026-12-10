@@ -4,17 +4,16 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=1.0
-NOTES="lean core, faster VM and compiler, everything else as packages (pkg install classic). Needs a fresh flash and a formatted SD card."
+V=1.1
+NOTES="Wi-Fi fix, editor find and replace and split view, new settings app, pkg new/check/files/outdated, gfx, gfx3d and calcfetch packages. Updates 1.0 in place."
 # longer notes, shown by update before it downloads ("note" lines)
-MORE="- the VM runs from RAM; programs run 1.2x to 1.6x fewer VM instructions (1.6x when the compiler compiles itself)
-- the firmware is about 300 KB smaller and leaves more RAM free
-- settings, fm, top, fmt, c, xfer, play, themes and examples are packages: pkg install classic
-- packages live in /bin/pkg/NAME; their commands work at once and go when removed
-- new built-ins for packages: system, exec_after, conf_key, usb_read/write, listdir, stat_path
-- Pico W (RP2040 + Wi-Fi) is supported
-- encryption, learn, httpd, share, make and the SD boot builds are gone
-- 1.0 wants a fresh flash and a freshly formatted SD card"
+MORE="- Wi-Fi works at every CPU speed (the radio's clock now follows the CPU's); wifi status shows both clocks
+- editor: F4 / Ctrl+Y find and replace (one at a time or all), F2 / Ctrl+P split view with two files, Ctrl+E switches
+- settings (pkg update settings): sections, arrows change any value, H explains a setting, R and D reset to defaults, colours preview live
+- pkg: new, check, files, outdated, reinstall; 'did you mean'; an unknown command names the package that brings it
+- new packages: gfx (2D shapes, fills, clipping, gradients, BMPs), gfx3d (filled, lit 3D with a depth buffer), calcfetch
+- new built-in: sysinfo(key, buf, max)
+- no reflash or format needed: update from 1.0, then pkg update"
 mkdir -p dist
 build() {   # dir board
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCMAKE_BUILD_TYPE=Release >/dev/null

@@ -6,6 +6,12 @@ into CalcIDE and renders the screen with the firmware's own fonts and
 palette, so it shows exactly what the PicoCalc's 320×320 screen shows. The web
 IDE pictures are taken in a real browser with Playwright.
 
+## New in 1.1
+
+| | |
+|:-:|:-:|
+| ![calcfetch](calcfetch.png)<br>`calcfetch` (a package) | ![gfx3d](gfx3d.png)<br>A frame drawn with `gfx3d.h`: lit shapes, a depth buffer, a floor |
+
 ## Starting up
 
 | | |

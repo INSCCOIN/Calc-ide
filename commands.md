@@ -281,7 +281,7 @@ These need the `rp2350w` firmware on a Pico 2 W. Other builds have the commands,
 
 | Command | What it does |
 |---|---|
-| `wifi` | Connection status: network, address, gateway, signal. |
+| `wifi` | Connection status: network, address, gateway, signal, and the clocks (CPU, and the radio's SPI clock, which stays at 37.5 MHz at any CPU speed). |
 | `wifi scan` | Networks in range, strongest first. |
 | `wifi join NAME [PASS] [--nosave]` | Joins a network and saves it in `/bin/wireless/networks.cfg` (asks for the password if needed). |
 | `wifi auto` / `wifi saved` / `wifi forget NAME` / `wifi off` | Joins the first saved network in range / lists saved networks / deletes one / disconnects. |
@@ -415,6 +415,14 @@ The keys are listed in the README under *Settings: settings.conf*. Some examples
 | `pkg update [NAME]` | Replace old versions with new ones (your `data:` files are kept). `upgrade` is the same. |
 | `pkg refresh` | Fetch the package list again. |
 | `pkg remove [-y] NAME...`, `pkg purge NAME` | Remove packages and their commands; `purge` also removes their settings. |
+| `pkg` | A summary (packages there are, installed, with updates), then the usage. |
+| `pkg outdated [-r]` | The installed packages with newer versions (`-r` fetches the list first). |
+| `pkg files NAME` | Every file an installed package put on the card, with sizes (and its headers in `/include`). |
+| `pkg reinstall NAME...` | Install again, even when it is up to date. |
+| `pkg new NAME` | A package folder to start from, in the current folder: `pkg.txt` and `NAME.c`. |
+| `pkg check FOLDER` | Is a package folder ready? Reads its `pkg.txt`, checks what it `needs`, and compiles its program. |
 | `setting PKG [KEY [VALUE]]` | Show or change a package's settings. |
+
+A mistyped name gets a suggestion (`did you mean: snake?`), and typing a command that a package you haven't installed would bring says so (`pkg install snake`). `pkg info` also shows the installed size and which packages need it.
 
 `pkg install classic` installs what 0.66 had built in: `settings`, `fm`, `top`, `fmt`, `c`, `xfer`, `play`, `songs`, `theme` and `examples`.

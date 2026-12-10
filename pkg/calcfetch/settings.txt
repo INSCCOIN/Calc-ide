@@ -1,0 +1,5 @@
+# label | key | type | default | help
+Picture | logo | bool | 1 | show the calculator picture on the left
+Label colour | color | choice lightcyan,lightgreen,yellow,lightmagenta,lightred,lightblue,white | lightcyan | the colour of the names and the picture
+Network | network | bool | 1 | show the Wi-Fi lines
+Battery | battery | bool | 1 | show the battery line

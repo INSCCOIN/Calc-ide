@@ -1,4 +1,4 @@
-# CalcIDE 1.0
+# CalcIDE 1.1
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -25,6 +25,33 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Settings](docs/settings.png)<br>`settings` (a package) | ![Packages](docs/pkg.png)<br>`pkg` |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
+
+## CalcIDE 1.1
+
+1.1 updates 1.0 in place: no reflash with BOOTSEL and no SD card format. Run `update` (or flash the `.uf2`), then `pkg update` for the new settings app.
+
+- **Wi-Fi works at every CPU speed.** The radio's SPI clock now follows the CPU clock and stays at 37.5 MHz. In 1.0 it was only right at 300 MHz, so on a fresh card (150 MHz) `wifi scan` and `wifi join` failed. `wifi status` shows both clocks.
+- **Editor: find and replace.** **F4** or **Ctrl+Y** asks what to find and what to put instead, then stops at each match: **y** replaces it, **n** skips it, **a** replaces all the rest, **Esc** stops.
+- **Editor: split view.** **F2** or **Ctrl+P** shows two files, one above the other, each with its own status line. **Ctrl+E** moves between them, and F6/F7 change the file in the half you are in. With one file open, F2 asks which file to show below.
+- **A new settings app** (`pkg install settings`, or `pkg update`). It has sections: System, Display, Colours, Editor, Sound, Memory and speed, Keyboard, Wi-Fi, and one per package. **Left/Right** change any value: numbers step, on/off flips, colours and choices go round. **H** explains the selected setting, with its range and default. **R** resets it to the default, **D** the whole section. The Colours section previews the shell and editor colours as you change them.
+- **pkg is easier to work with:**
+  - `pkg new NAME` makes a package folder to start from.
+  - `pkg check FOLDER` says whether it is ready and compiles it.
+  - `pkg files NAME` lists what a package put on the card.
+  - `pkg outdated` lists packages with updates.
+  - `pkg reinstall NAME` installs a package again.
+  - `pkg` alone gives a summary.
+  - `pkg info` shows the size and which packages need it.
+  - A mistyped name gets a "did you mean", and typing the name of a package you haven't installed says `pkg install NAME`.
+- **New packages:**
+  - **gfx**: 2D drawing on top of `game.h`. Circles, ellipses, triangles, any polygon (filled or outlined), rounded boxes, thick lines, flood fill, clipping, colour ramps and gradients, palette fades, big text, `g_printf`, block copy and scrolling, and 8- and 24-bit BMP images.
+  - **gfx3d**: filled, flat-shaded 3D with a depth buffer. It has a camera (`d3_look_at`), a light, and cube, box, sphere, cylinder, cone, pyramid, torus and checkerboard floor meshes. It also loads Wavefront `.obj` files and draws depth-tested lines and points, with a wireframe mode. A 160x160 picture shown 2x needs 75 KB.
+  - **calcfetch**: your PicoCalc at a glance, like neofetch. It shows chip, CPU speed and temperature, memory, SD card, uptime, packages, Wi-Fi, battery and the colours, beside a picture of a calculator.
+| | |
+|:-:|:-:|
+| ![calcfetch](docs/calcfetch.png)<br>`calcfetch` | ![gfx3d](docs/gfx3d.png)<br>`gfx3d.h`: a lit scene with a depth buffer |
+
+- **New built-in:** `sysinfo(key, buf, max)` gives the firmware version, chip, RAM and SD card sizes, uptime, and the CPU and radio clocks.
 
 ## CalcIDE 1.0: a lean core, and everything else as packages
 
@@ -55,13 +82,13 @@ On the PicoCalc, running the VM from SRAM instead of through the flash cache sho
 
 **What moved to packages:** `settings` (it can change everything: CPU speeds, memory sizes, colours, keyboard, Wi-Fi and every package's settings), `fm`, `top`, `fmt`, the `c` prompt, `xfer` (USB file transfer), `play` and the songs, `theme`, and the examples. **`pkg install classic`** installs all of them.
 
-**What was dropped:** encryption (`encrypt`, `decrypt`, `vault`), the `learn` course, `httpd` and the web IDE, `share`, `make`, `tracker`, `selftest`, `calcfetch`, disk-image drives (`mkimg`), wireless `xfer`, and the SD boot launcher builds.
+**What was dropped:** encryption (`encrypt`, `decrypt`, `vault`), the `learn` course, `httpd` and the web IDE, `share`, `make`, `tracker`, `selftest`, `calcfetch` (back as a package in 1.1), disk-image drives (`mkimg`), wireless `xfer`, and the SD boot launcher builds.
 
 **New built-ins for packages:** `system(cmd)` runs a built-in shell command, `exec_after(cmd)` runs a command once the program has ended, `conf_key(i, buf, max)` lists the settings, `usb_read`/`usb_write` use the USB serial port directly, `listdir(path, buf, max)` lists a folder and `stat_path(path, info)` tells if a path is a file or folder. See [compiler.md](compiler.md).
 
 **Also new:** a new boot screen, the Pico W (RP2040 + Wi-Fi) build, and `cc FILE -q` (quiet). `.cbc` programs from 0.66 still run, and C that compiled on 0.66 still compiles.
 
-> **1.0 needs a fresh start.** Flash the `.uf2` with BOOTSEL and format the SD card (FAT32), then copy the release's `sdcard/` folder onto it. Settings and programs from 0.66 are not carried over.
+> **From 0.66 or older, 1.0 and later need a fresh start.** Flash the `.uf2` with BOOTSEL and format the SD card (FAT32), then copy the release's `sdcard/` folder onto it. Settings and programs from 0.66 are not carried over. From 1.0, `update` is enough.
 
 Older versions: [docs/HISTORY.md](docs/HISTORY.md).
 
@@ -87,11 +114,11 @@ The full command reference is in **[commands.md](commands.md)**. The C dialect, 
 ## What's in it
 
 - **A shell** with 65 command names (DOS and Linux synonyms: `dir`/`ls`, `del`/`rm`, `type`/`cat`, ...), pipes, redirection, scripts, history, tab completion and aliases. The core commands: `ls cd pwd cat cp mv rm mkdir edit cc run debug pf pkg mem ver help clear history update wifi net wget date cron mount set setting lock screenshot`, plus `grep head tail wc sort more sh touch echo sleep alias`. Installed packages add their own commands.
-- **A full-screen editor** with line numbers, syntax colouring (keywords, types, strings, comments, numbers, preprocessor), auto-indent, auto-closing brackets and quotes, Ctrl+F search, go-to-line, line cut/copy/paste, several files open as tabs, and a status line showing the file name, cursor position and free memory in KB. **F5** compiles and runs; a compile error jumps straight to the offending line, opening the right file if the error is in a header.
+- **A full-screen editor** with line numbers, syntax colouring (keywords, types, strings, comments, numbers, preprocessor), auto-indent, auto-closing brackets and quotes, Ctrl+F search, F4 find and replace, F2 split view (two files), go-to-line, line cut/copy/paste, several files open as tabs, and a status line showing the file name, cursor position and free memory in KB. **F5** compiles and runs; a compile error jumps straight to the offending line, opening the right file if the error is in a header.
 - **A C compiler** (Tiny-C dialect, closer to "most of C") that runs on the RP2350. It handles `char`, `short`, `int`, `long`, 64-bit `long long`, `unsigned`, 32-bit `float` and 64-bit `double`, structs, unions, enums, typedefs, pointers to pointers, function pointers, arrays (multi-dimensional too), designated initializers, compound literals, variadic functions, `malloc`/`free`, `setjmp`/`longjmp`, `switch`, `goto`, `static`, and a real preprocessor with `#include`, `#define` (with parameters and `#` stringizing), `#if`/`#ifdef`/`#elif`. Comments can be `//`, `/* */` or `##`. Compile errors show the line with a caret, and up to 10 are reported at once.
 - **It is self-hosting.** The compiler is written in the dialect it accepts. Compiled by itself and run on the VM, it produces a byte-identical copy of itself. The test suite checks this on every run.
 - **A bytecode VM** with runtime checks. It catches null pointers, out-of-bounds memory access, stack overflow, division by zero, bad `free()`, and calls through null function pointers. Errors report the function and source line, and Ctrl+C breaks out of any program.
-- **202 built-in functions**: stdio (including files on the SD card), string, ctype, stdlib, math, and PicoCalc hardware (screen, colours, keyboard, sound, melodies, WAV files, GPIO, UART, backlight, battery, CPU speed, temperature, pixels, and the page file).
+- **203 built-in functions**: stdio (including files on the SD card), string, ctype, stdlib, math, and PicoCalc hardware (screen, colours, keyboard, sound, melodies, WAV files, GPIO, UART, backlight, battery, CPU speed, temperature, pixels, and the page file).
 - **A page file (`pf`)**: 768 KB of on-board flash for named objects. It stores text, data and even programs, which can run straight from flash. The design follows CalcOS's STORE.
 - **All settings live in `/bin/settings/settings.conf`** on the SD card (`set KEY VALUE`, or the `settings` package): colours (shell and editor syntax colours), width/font, cursor, sound, backlight, idle and run clock speeds, boot screen, break key, memory sizes, prompt, autoexec and aliases.
 
@@ -101,13 +128,13 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-1.0-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi) |
-| `calcide-1.0-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), no networking |
-| `calcide-1.0-rp2040w.uf2` | PicoCalc with a **Raspberry Pi Pico W** (RP2040 + Wi-Fi) |
-| `calcide-1.0-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico** (RP2040), no networking |
-| `calcide-1.0-*.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-1.1-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi) |
+| `calcide-1.1-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), no networking |
+| `calcide-1.1-rp2040w.uf2` | PicoCalc with a **Raspberry Pi Pico W** (RP2040 + Wi-Fi) |
+| `calcide-1.1-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico** (RP2040), no networking |
+| `calcide-1.1-*.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-1.0.zip` | Everything above, the source, the documentation, and `sdcard/` (the packages, for an SD card) |
+| `calcide-1.1.zip` | Everything above, the source, the documentation, and `sdcard/` (the packages, for an SD card) |
 
 Hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, `bootsel` does the same without opening the case.
 
@@ -157,7 +184,7 @@ files: main.c ui.h   (in the repository's index only; a local folder copies ever
 
 `.sh` files become commands too, `.h` files go to `/include`, `.theme` files to `/bin/themes`, and a `settings.txt` gives the package a page in `settings`. `tools/make_pkg_index.py` builds `pkg/index.txt`, which `pkg` reads from the repository named by `net set pkg_repo`.
 
-The packages in this repository: `basic`, `benchpkg`, `bigclock`, `blocks`, `browse`, `c`, `calendar`, `ccsrc` (the compiler's source, for self-hosting), `classic`, `db`, `examples`, `fm`, `fmt`, `game`, `ha`, `hexedit`, `mail`, `maze`, `mines`, `mqtt`, `notes`, `notify`, `play`, `rpn`, `rss`, `settings`, `snake`, `songs`, `theme` and `theme-forest`/`-ocean`/`-sunset`, `timer`, `toolbox`, `top`, `ui`, `units`, `unzip`, `weather`, `wifitool`, `worldclock`, `xfer` and `zip`.
+The packages in this repository: `basic`, `benchpkg`, `bigclock`, `blocks`, `browse`, `c`, `calcfetch`, `calendar`, `ccsrc` (the compiler's source, for self-hosting), `classic`, `db`, `examples`, `fm`, `fmt`, `game`, `gfx` (2D), `gfx3d` (3D), `ha`, `hexedit`, `mail`, `maze`, `mines`, `mqtt`, `notes`, `notify`, `play`, `rpn`, `rss`, `settings`, `snake`, `songs`, `theme` and `theme-forest`/`-ocean`/`-sunset`, `timer`, `toolbox`, `top`, `ui`, `units`, `unzip`, `weather`, `wifitool`, `worldclock`, `xfer` and `zip`.
 
 ## Quick start
 
@@ -203,6 +230,9 @@ There are 16 colours with the CGA/DOS palette, and the console understands ANSI 
 | Ctrl+T | jump to top / bottom |
 | Ctrl+G | go to line |
 | **Ctrl+F** | find (case-insensitive); **F3** or Ctrl+N finds the next |
+| **F4** / Ctrl+Y | find and replace: at each match **y** replaces, **n** skips, **a** replaces all the rest, Esc stops; it goes on from the top back to where it started |
+| **F2** / Ctrl+P | split view: two files, one above the other (asks for the second if only one is open); again to unsplit |
+| Ctrl+E | the other half of the split |
 | Ctrl+S | save |
 | Ctrl+O | open a file in a new tab (or switch to it if it's open) |
 | **F6 / F7** | previous / next tab |
@@ -217,7 +247,7 @@ There are 16 colours with the CGA/DOS palette, and the console understands ANSI 
 | F1 | help |
 | Esc / Ctrl+Q | quit the editor (asks to save each modified file) |
 
-Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: file name (with `*` if modified), line, column and free memory in KB.
+Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: file name (with `*` if modified), line, column and free memory in KB. In split view rows 1–14 are the top file and row 15 its status line, rows 16–30 the bottom file and row 31 its status line; the active half's status line starts with `>`.
 
 ## Settings: settings.conf
 
@@ -370,6 +400,7 @@ This runs 48 checks:
 - Networking against local servers: `wget` (plain, chunked, redirects, HTTPS with a test CA) and sockets from C.
 - `pkg` against a local repository (dependencies, upgrades, unsafe file names, remove), `update` (checksums, sizes, notes, older and same versions), the clock against a fake NTP server, and every package in `pkg/` compiling.
 - Pipes and scripts, settings (and the `settings` package), cron, the debugger, `fmt` and the `c` prompt as packages, `malloc` under random use, the Wi-Fi reserve, the code cache, `blit`/`keydown`, and the `game`, `wifitool`, `mqtt`, `notify`, `ha`, `rss`, `units`, `db`, `zip`, `basic`, `browse` and `mail` packages.
+- 1.1: the clocks in `wifi status`, `pkg new`/`check`/`files`/`outdated` and the hints, `sysinfo()`, find and replace and split view in the editor, the settings app's arrows, help and resets, and the `gfx`, `gfx3d` and `calcfetch` packages (a 3D frame is checked for depth and lighting).
 
 The error recovery was also fuzzed during development with 1,600 randomly broken programs, with no crashes or hangs. On 120 of them, the native and self-hosted compilers gave identical messages.
 

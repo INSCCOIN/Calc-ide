@@ -1,6 +1,6 @@
 # CalcIDE packages
 
-**Packages here:** basic, benchpkg, bigclock, blocks, browse, c, calendar, ccsrc, classic, db, examples, fm, fmt, game, ha, hexedit, mail, maze, mines, mqtt, notes, notify, play, rpn, rss, settings, snake, songs, theme, theme-forest, theme-ocean, theme-sunset, timer, toolbox, top, ui, units, unzip, weather, wifitool, worldclock, xfer, zip. `classic` installs what CalcIDE 0.66 had built in. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+**Packages here:** basic, benchpkg, bigclock, blocks, browse, c, calcfetch, calendar, ccsrc, classic, db, examples, fm, fmt, game, gfx, gfx3d, ha, hexedit, mail, maze, mines, mqtt, notes, notify, play, rpn, rss, settings, snake, songs, theme, theme-forest, theme-ocean, theme-sunset, timer, toolbox, top, ui, units, unzip, weather, wifitool, worldclock, xfer, zip. `classic` installs what CalcIDE 0.66 had built in. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
 
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.
@@ -30,6 +30,7 @@ pkg/
    - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/pkg/NAME/NAME.cbc`, listed in `/bin/pkg/commands.txt`, so typing `NAME` runs it.
    - `needs:` (optional): packages to install first, separated by spaces.
    - `data:` (optional): files that belong to the user once installed (separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
+   On the PicoCalc, `pkg new NAME` makes this folder for you, `pkg check NAME` checks it and compiles it, and `pkg install /path/NAME` installs it.
 4. Check that it compiles on the PC build:
 
    ```bash

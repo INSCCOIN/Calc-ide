@@ -200,6 +200,7 @@ New in 1.0, mostly for packages:
 | `int usb_write(void *buf, int n)` | raw bytes to the USB serial port |
 | `int listdir(char *path, char *buf, int max)` | a folder's entries as `D SIZE NAME` or `F SIZE NAME` lines; the count, or -1 |
 | `int stat_path(char *path, int info[2])` | 1 if the path exists, with `info[0]` = 1 for a folder and `info[1]` = the size |
+| `int sysinfo(char *key, char *buf, int max)` | A fact about the machine as text: `version`, `chip`, `built`, `ram_total` and `ram_free` (KB), `sd_total` and `sd_free` (MB), `uptime` (seconds), `cpu_khz`, `radio_khz` (0 without Wi-Fi), `wifi` (1 if this build has it). Returns the length, or -1 for an unknown key or no SD card (1.1) |
 
 Removed in 1.0: the encryption, secret store and SHA-256 built-ins.
 

@@ -29,7 +29,7 @@ ls /tmpdir
 bogus
 set tabsize 2
 ----
-CalcIDE 1.0 - on-device C IDE for the PicoCalc
+CalcIDE 1.1 - on-device C IDE for the PicoCalc
 Hello from CalcIDE on the PicoCalc!
 1229 primes below 10000
 total      4.90
