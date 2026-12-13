@@ -103,7 +103,7 @@ def main():
         out = env_run(sd, "pkg install gfx3d\ncat /bin/pkg/installed.txt\npkg autoremove -y\n"
                           "pkg publish /packages/gfx3d\npkg remove -y gfx3d\npkg autoremove -y\npkg installed\n"
                           "pkg install /packages/future\n")
-        check("pkg: packages brought in are marked auto", "game 1.1 auto" in out and "gfx 1.1 auto" in out
+        check("pkg: packages brought in are marked auto", "game 1.2 auto" in out and "gfx 1.1 auto" in out
               and "gfx3d 1.1\n" in out, out[-1500:])
         check("pkg autoremove: keeps what is needed", "nothing to remove" in out, out[-1500:])
         check("pkg autoremove: removes what nothing needs", "no longer needed: game gfx" in out
@@ -111,7 +111,7 @@ def main():
         check("pkg publish: the index entry", "name: gfx3d\nversion: 1.1" in out and "needs-fw: 1.2" in out
               and "raise the version" in out and os.path.exists(os.path.join(sd, "packages", "gfx3d", "index-entry.txt")),
               out[-1500:])
-        check("needs-fw: a clear message", "needs CalcIDE 9.9 or newer; this is 1.2" in out, out[-600:])
+        check("needs-fw: a clear message", "needs CalcIDE 9.9 or newer; this is 1.3" in out, out[-600:])
 
         # the drawing built-ins and smooth shading
         sd = card(work, "sd-gfx", ["game", "gfx", "gfx3d"])

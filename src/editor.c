@@ -50,6 +50,9 @@ typedef struct {
     char msg[64];
     char find[40];
     int match_pos, match_len;
+    int rev, checked;         /* edits so far; the edit the live check last saw */
+    int err_line, err_col;    /* the live check's first error (1-based), 0 = none */
+    char err_msg[64];
 } Ed;
 
 /* Several files can be open at once, one per tab (max_files in the
@@ -110,6 +113,7 @@ static int ins(int p, const char *s, int n)
     memcpy(E.buf + E.gs, s, (size_t)n);
     E.gs += n;
     E.modified = 1;
+    E.rev++;
     return 1;
 }
 
@@ -121,6 +125,7 @@ static void del(int p, int n)
     move_gap(p);
     E.ge += n;
     E.modified = 1;
+    E.rev++;
 }
 
 /* ------------------------------------------------------------------ */
@@ -321,7 +326,10 @@ static void draw_status(int active)
     const char *b = E.path[0] ? vfs_basename(E.path) : "untitled";
     snprintf(name, sizeof name, "%s%s", b, E.modified ? "*" : "");
     if (E.msg[0]) snprintf(s, sizeof s, " %s", E.msg);
-    else if (cols >= 64) snprintf(s, sizeof s, " %-22.22s Ln %-5d Col %-4d %6uKB free", name, ln, col, kb);
+    else if (E.err_line == ln || (E.err_line < 0 && active)) {
+        snprintf(s, sizeof s, " ! %s", E.err_msg);
+        a = ATTR(15, 1);
+    } else if (cols >= 64) snprintf(s, sizeof s, " %-22.22s Ln %-5d Col %-4d %6uKB free", name, ln, col, kb);
     else snprintf(s, sizeof s, " %-14.14s L%-4d C%-3d %4uK", name, ln, col, kb);
     if (split && !active) a = ATTR(g_conf.ed_lnum, g_conf.ed_bg);
     if (split && active && !E.msg[0]) s[0] = '>';
@@ -333,7 +341,7 @@ static void draw_hints(void)
 {
     int cols = con_cols(), a = ATTR(g_conf.ed_status_fg, g_conf.ed_status_bg);
     const char *h = cols >= 64
-        ? " ^S Save ^F Find F4 Replace F2 Split F9 Build F5 Run F1 Help ^Q Quit"
+        ? " ^S Save ^F Find F4 Replace F2 Split F10 Funcs F5 Run F1 Help ^Q Quit"
         : " ^S Save ^F Find F5 Run F1 Help ^Q Quit";
     con_fill_rect(0, 0, cols, 1, ' ', a);
     if (ntabs <= 1) {
@@ -381,7 +389,8 @@ static void draw_pane(int active)
             char num[16];
             if (p >= 0) snprintf(num, sizeof num, "%*d ", g - 1, E.top_line + row + 1);
             else snprintf(num, sizeof num, "%*s ", g - 1, "~");
-            con_text_at(0, y, num, ATTR(g_conf.ed_lnum, g_conf.ed_bg), g);
+            con_text_at(0, y, num, p >= 0 && E.err_line == E.top_line + row + 1 ? ATTR(15, 1)
+                                                                                : ATTR(g_conf.ed_lnum, g_conf.ed_bg), g);
         }
         if (p < 0) {
             con_fill_rect(g, y, tc, 1, ' ', base);
@@ -406,6 +415,22 @@ static void draw_pane(int active)
                 }
                 vc += w;
             }
+            if (active && E.err_line == E.top_line + row + 1) {     /* underline the error */
+                int i0 = 0, i1, a0, a1;
+                while (i0 < n && (ch(p + i0) == ' ' || ch(p + i0) == '\t')) i0++;
+                i1 = n;                                 /* no column: the whole line */
+                if (E.err_col > 0 && E.err_col - 1 < n) {    /* the word at the column */
+                    i0 = E.err_col - 1;
+                    for (i1 = i0; i1 < n && (isalnum(ch(p + i1)) || ch(p + i1) == '_'); i1++) ;
+                    if (i1 == i0) i1 = i0 + 1;
+                }
+                a0 = (i0 < n ? vcol(p + i0) : vc) - E.left;
+                a1 = (i1 < n ? vcol(p + i1) : vc + (i1 > n ? 1 : 0)) - E.left;
+                if (a1 <= a0) a1 = a0 + 1;
+                if (a0 < 0) a0 = 0;
+                if (a1 > tc) a1 = tc;
+                if (a1 > a0) con_underline(y, g + a0, g + a1, 9);
+            }
             if (E.left > 0) con_put_at(g, y, '<', ATTR(g_conf.ed_lnum, g_conf.ed_bg));
             if (vc - E.left > tc) con_put_at(g + tc - 1, y, '>', ATTR(g_conf.ed_lnum, g_conf.ed_bg));
             if (e > p + n) incom = 0;
@@ -427,6 +452,7 @@ static void pane(int which)
 
 static void draw(void)
 {
+    con_underline(-1, 0, 0, 0);
     draw_hints();
     if (!split) { TOP_ROW = 1; TEXT_ROWS = 30; PANE_STAT = 31; draw_pane(1); return; }
     {
@@ -483,6 +509,8 @@ static int confirm(const char *q)
 /* file I/O                                                            */
 /* ------------------------------------------------------------------ */
 
+static int txt_is_c(const char *p) { size_t l = strlen(p); return l > 2 && !strcasecmp(p + l - 2, ".c"); }
+
 static int load(const char *path)
 {
     int n;
@@ -493,6 +521,9 @@ static int load(const char *path)
     E.pos = E.top = E.top_line = E.left = 0;
     E.modified = 0;
     E.match_len = 0;
+    E.rev = 0;
+    E.checked = txt_is_c(path) ? -1 : 0;     /* a .c file is checked once it is open */
+    E.err_line = 0;
     snprintf(E.path, sizeof E.path, "%s", path);
     txt = vfs_load(path, &n, 0);
     if (!txt) {
@@ -712,6 +743,140 @@ static void build(int and_run)
     } else if (rc == 0) snprintf(E.msg, sizeof E.msg, and_run ? "Program finished" : "Build OK");
 }
 
+/* the live check: when typing stops, compile the buffer (not the file on
+ * the card) next to the file, so its #include "x.h" lines still work */
+static int is_c(void)
+{
+    size_t l = strlen(E.path);
+    return l > 2 && !strcasecmp(E.path + l - 2, ".c");
+}
+
+static void live_check(void)
+{
+    char tmp[VFS_PATH], file[VFS_PATH], *b, *slash;
+    int n = len(), i, line, col;
+    E.checked = E.rev;
+    if (!g_conf.live_check || !is_c()) return;
+    snprintf(tmp, sizeof tmp, "%s", E.path);
+    slash = strrchr(tmp, '/');
+    if (!slash) return;
+    snprintf(slash + 1, sizeof tmp - (size_t)(slash + 1 - tmp), ".check.c");
+    if (!(b = (char *)malloc((size_t)n + 1))) return;
+    for (i = 0; i < n; i++) b[i] = (char)ch(i);
+    i = vfs_save(tmp, b, (uint32_t)n);
+    free(b);
+    if (!i) return;
+    E.err_line = 0;
+    E.err_col = 0;
+    if (shell_check(tmp, &line, &col, file, sizeof file, E.err_msg, sizeof E.err_msg)) {
+        if (line > 0 && !strcmp(file, tmp)) { E.err_line = line; E.err_col = col; }
+        else {                          /* in an included file, or nowhere in particular */
+            char m[64];
+            snprintf(m, sizeof m, "%s%s%s", line > 0 ? vfs_basename(file) : "", line > 0 ? ": " : "", E.err_msg);
+            snprintf(E.err_msg, sizeof E.err_msg, "%s", m);
+            E.err_line = -1;
+        }
+    }
+    vfs_remove(tmp);
+}
+
+/* the functions in the file: a name at the start of a line, then ( ... ) and a { */
+static int find_funcs(int *pos, char names[][32], int max)
+{
+    int p = 0, n = 0;
+    while (p >= 0 && n < max) {
+        int e = line_end(p), i = p, j, k;
+        char w[32];
+        if (e > p && (isalpha(ch(p)) || ch(p) == '_') && ch(e - 1) != ';') {
+            for (i = p; i < e && ch(i) != '(' && ch(i) != '='; i++) ;
+            if (i < e && ch(i) == '(') {
+                for (j = i; j > p && ch(j - 1) == ' '; j--) ;
+                for (k = j; k > p && (isalnum(ch(k - 1)) || ch(k - 1) == '_'); k--) ;
+                if (j > k && j - k < 32) {
+                    int m, q, brace = 0;
+                    for (m = k; m < j; m++) w[m - k] = (char)ch(m);
+                    w[j - k] = 0;
+                    /* a { at the end of this line or alone on the next: a definition */
+                    for (q = e - 1; q > i && (ch(q) == ' ' || ch(q) == '\t'); q--) ;
+                    if (ch(q) == '{') brace = 1;
+                    else if (ch(q) == ')' && next_line(p) >= 0) {
+                        int nx = next_line(p);
+                        while (nx < len() && (ch(nx) == ' ' || ch(nx) == '\t')) nx++;
+                        if (nx < len() && ch(nx) == '{') brace = 1;
+                    }
+                    if (brace && strcmp(w, "if") && strcmp(w, "while") && strcmp(w, "for") && strcmp(w, "switch")) {
+                        pos[n] = p;
+                        snprintf(names[n], 32, "%s", w);
+                        n++;
+                    }
+                }
+            }
+        }
+        p = next_line(p);
+    }
+    return n;
+}
+
+/* F10 / Ctrl+U: a list of the functions; type to narrow it, Enter goes there */
+static void func_list(void)
+{
+    enum { MAXF = 200 };
+    static int pos[MAXF];
+    static char names[MAXF][32];
+    int n = find_funcs(pos, names, MAXF), sel = 0, top = 0, i, k, cols = con_cols();
+    int show[MAXF], ns, rows = CON_ROWS - 3;
+    char filt[24] = "";
+    int a = ATTR(g_conf.ed_fg, g_conf.ed_bg), hi = ATTR(g_conf.ed_fg, g_conf.ed_sel), hd = ATTR(g_conf.ed_status_fg, g_conf.ed_status_bg);
+    if (!n) { snprintf(E.msg, sizeof E.msg, "No functions in this file"); return; }
+    for (i = 0; i < n; i++) if (pos[i] <= E.pos) sel = i;      /* start at the one you are in */
+    for (;;) {
+        int fl = (int)strlen(filt);
+        ns = 0;
+        for (i = 0; i < n; i++) {
+            int j, ok = !fl;
+            for (j = 0; !ok && names[i][j]; j++) if (!strncasecmp(names[i] + j, filt, (size_t)fl)) ok = 1;
+            if (ok) show[ns++] = i;
+        }
+        if (sel >= ns) sel = ns ? ns - 1 : 0;
+        if (sel < top) top = sel;
+        if (sel >= top + rows) top = sel - rows + 1;
+        con_fill_rect(0, 0, cols, CON_ROWS, ' ', a);
+        {
+            char h[80];
+            snprintf(h, sizeof h, " Functions (%d)  type to search: %s_", ns, filt);
+            con_fill_rect(0, 0, cols, 1, ' ', hd);
+            con_text_at(0, 0, h, hd, cols);
+        }
+        for (i = 0; i < rows && top + i < ns; i++) {
+            char l[80];
+            int f = show[top + i];
+            snprintf(l, sizeof l, " %-28s line %d", names[f], line_of(pos[f]) + 1);
+            con_fill_rect(0, 1 + i, cols, 1, ' ', top + i == sel ? hi : a);
+            con_text_at(0, 1 + i, l, top + i == sel ? hi : a, cols);
+        }
+        con_fill_rect(0, CON_ROWS - 1, cols, 1, ' ', hd);
+        con_text_at(0, CON_ROWS - 1, " Up/Down choose  Enter go  Esc back", hd, cols);
+        con_place_cursor(-1, -1);
+        k = con_getkey();
+        if (k == KEY_ESC || k == KEY_F10 || k == KEY_CTRL('u')) break;
+        if (k == KEY_UP && sel > 0) sel--;
+        else if (k == KEY_DOWN && sel + 1 < ns) sel++;
+        else if (k == KEY_PGUP) sel = sel > rows ? sel - rows : 0;
+        else if (k == KEY_PGDN) sel = sel + rows < ns ? sel + rows : (ns ? ns - 1 : 0);
+        else if ((k == '\n' || k == '\r') && ns) {
+            int fl = line_of(pos[show[sel]]), tl = line_count() - TEXT_ROWS;
+            E.pos = pos[show[sel]];
+            if (tl > fl) tl = fl;               /* the function at the top, if the file goes on */
+            if (tl < 0) tl = 0;
+            E.top = pos_of_line(tl);
+            E.top_line = tl;
+            break;
+        } else if ((k == '\b' || k == 127) && fl) filt[fl - 1] = 0;
+        else if (k > 32 && k < 127 && fl < (int)sizeof filt - 1) { filt[fl] = (char)k; filt[fl + 1] = 0; sel = 0; }
+    }
+    con_clear();
+}
+
 static void help(void)
 {
     static const char *lines[] = {
@@ -722,6 +887,7 @@ static void help(void)
         "Ctrl+F   find      F3/Ctrl+N next",
         "F4/Ctrl+Y replace (y/n each, a = all)",
         "F2/Ctrl+P split: two files  Ctrl+E other half",
+        "F10/Ctrl+U functions: pick one to go there",
         "Ctrl+S   save      Ctrl+O open",
         "Ctrl+X   cut line  Ctrl+C copy line",
         "Ctrl+V   paste     Ctrl+D duplicate",
@@ -734,7 +900,8 @@ static void help(void)
         "F5/Ctrl+R compile and run",
         "Esc/Ctrl+Q quit",
         "",
-        "Colours: the settings app (settings)",
+        "Errors are underlined when you stop typing",
+        "(live_check in the settings)",
         "",
         "Press any key",
         0
@@ -950,6 +1117,7 @@ static void key(int k)
     case KEY_F9: case KEY_CTRL('b'): build(0); break;
     case KEY_F5: case KEY_CTRL('r'): build(1); break;
     case KEY_F1: help(); break;
+    case KEY_F10: case KEY_CTRL('u'): func_list(); return;
     case KEY_ESC: case KEY_CTRL('q'):
         quit_all();
         return;
@@ -1005,9 +1173,15 @@ int editor_open(int n, char **paths)
     cur = 0;
     con_clear();
     while (!ed_quit) {
+        int k;
         draw();
-        key(con_getkey());
+        if (E.rev != E.checked && g_conf.live_check && is_c()) {
+            k = con_getkey_ms(900);             /* stopped typing: look for errors */
+            if (k < 0) { live_check(); continue; }
+        } else k = con_getkey();
+        key(k);
     }
+    con_underline(-1, 0, 0, 0);
     for (i = 0; i < MAX_TABS; i++) { free(tabs[i].buf); tabs[i].buf = 0; }
     free(clip);
     clip = 0;

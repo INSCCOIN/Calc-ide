@@ -1,0 +1,2 @@
+version: 1.0
+desc: See the bytecode under each line of C: asm FILE.c shows how the compiler and VM work

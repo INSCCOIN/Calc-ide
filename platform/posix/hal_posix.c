@@ -16,6 +16,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <time.h>
+#include <math.h>
 #include <sys/time.h>
 #include <sys/select.h>
 #include <fcntl.h>
@@ -617,3 +618,54 @@ int hal_uart_getc(int port)
     return c;
 }
 int hal_uart_available(int port) { return port >= 0 && port < 2 && uopen[port] && uh[port] != ut[port]; }
+
+/* the PC's GP28: a slow pretend signal, 1 Hz and 5 Hz sines, to test the scope with */
+int hal_adc_read(int pin)
+{
+    double t;
+    if (pin != 28) return -1;
+    t = hal_millis() / 1000.0;
+    return 2048 + (int)(1200 * sin(t * 6.2831853) + 400 * sin(t * 31.415926));
+}
+
+/* I2C on the PC: two pretend parts to test with, a TMP102-style
+ * thermometer at 0x48 (25.5 C), a DS3231-style clock at 0x68 and an
+ * OLED at 0x3C that takes what it is sent */
+static int i2c_on, i2c_reg[128];
+static uint8_t i2c_mem[3][256];
+static uint8_t *i2c_dev(int a) { return a == 0x48 ? i2c_mem[0] : a == 0x68 ? i2c_mem[1] : a == 0x3C ? i2c_mem[2] : 0; }
+static int bcd(int v) { return (v / 10) << 4 | (v % 10); }
+int hal_i2c_open(int sda, int scl, int khz)
+{
+    (void)khz;
+    if (sda < 0 || sda > 28 || sda % 4 != 0 || scl != sda + 1 || !hal_gpio_free(sda) || !hal_gpio_free(scl)) return 0;
+    i2c_on = 1;
+    i2c_mem[0][0] = 0x19; i2c_mem[0][1] = 0x80;
+    return 1;
+}
+void hal_i2c_close(void) { i2c_on = 0; }
+int hal_i2c_write(int addr, const uint8_t *b, int n, int nostop)
+{
+    uint8_t *m;
+    int i;
+    (void)nostop;
+    if (!i2c_on || addr < 0 || addr > 127 || !(m = i2c_dev(addr))) return -1;
+    if (n > 0) i2c_reg[addr] = b[0];
+    for (i = 1; i < n; i++) m[(i2c_reg[addr] + i - 1) & 255] = b[i];
+    return n;
+}
+int hal_i2c_read(int addr, uint8_t *b, int n)
+{
+    uint8_t *m;
+    int i;
+    if (!i2c_on || addr < 0 || addr > 127 || n <= 0 || !(m = i2c_dev(addr))) return -1;
+    if (addr == 0x68) {                 /* the clock: the PC's time, in BCD */
+        time_t t = time(0);
+        struct tm *tm = localtime(&t);
+        m[0] = (uint8_t)bcd(tm->tm_sec); m[1] = (uint8_t)bcd(tm->tm_min); m[2] = (uint8_t)bcd(tm->tm_hour);
+        m[3] = (uint8_t)(tm->tm_wday + 1); m[4] = (uint8_t)bcd(tm->tm_mday); m[5] = (uint8_t)bcd(tm->tm_mon + 1);
+        m[6] = (uint8_t)bcd(tm->tm_year % 100);
+    }
+    for (i = 0; i < n; i++) b[i] = m[(i2c_reg[addr] + i) & 255];
+    return n;
+}

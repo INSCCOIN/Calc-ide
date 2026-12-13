@@ -102,6 +102,10 @@ void conf_defaults(void)
     g_conf.break_key = BREAK_BOTH;
     g_conf.show_stats = 0;
     g_conf.auto_close = 1;
+    g_conf.live_check = 1;
+    g_conf.i2c_sda = 4;
+    g_conf.i2c_scl = 5;
+    g_conf.i2c_khz = 100;
     g_conf.fmt_save = 0;
     g_conf.max_files = 4;
     g_conf.history_save = 1;
@@ -164,6 +168,10 @@ static IntKey ikeys[] = {
     {"splash_ms", &g_conf.splash_ms, 0, 30000, 0},
     {"show_stats", &g_conf.show_stats, 0, 1, 0},
     {"auto_close", &g_conf.auto_close, 0, 1, 0},
+    {"live_check", &g_conf.live_check, 0, 1, 0},
+    {"i2c_sda", &g_conf.i2c_sda, 0, 28, 0},
+    {"i2c_scl", &g_conf.i2c_scl, 1, 29, 0},
+    {"i2c_khz", &g_conf.i2c_khz, 10, 1000, 0},
     {"fmt_save", &g_conf.fmt_save, 0, 1, 0},
     {"max_files", &g_conf.max_files, 1, 8, 0},
     {"history_save", &g_conf.history_save, 0, 1, 0},

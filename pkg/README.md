@@ -1,6 +1,6 @@
 # CalcIDE packages
 
-**Packages here:** basic, benchpkg, bigclock, blocks, browse, c, calcfetch, calendar, ccsrc, classic, db, examples, fm, fmt, game, gfx, gfx3d, ha, hexedit, mail, maze, mines, mqtt, notes, notify, play, rpn, rss, settings, snake, songs, theme, theme-forest, theme-ocean, theme-sunset, timer, toolbox, top, ui, units, unzip, weather, wifitool, worldclock, xfer, zip. `classic` installs what CalcIDE 0.66 had built in. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
+**Packages here:** 2048, asm, basic, benchpkg, bigclock, blocks, browse, c, calc, calcfetch, calendar, ccsrc, circuits, classic, db, delve, examples, fm, fmt, forth, ftp, game, gfx, gfx3d, ha, hexedit, json, life3d, mail, maze, mines, morse, mqtt, notes, notify, play, plot, rpn, rss, scope, sensors, serial, settings, snake, songs, sysmon, theme, theme-forest, theme-ocean, theme-sunset, timer, toolbox, top, ui, units, unzip, weather, wifitool, wiki, worldclock, xfer, zip. `classic` installs what CalcIDE 0.66 had built in. On the PicoCalc, `pkg list` shows them and `pkg install NAME` installs one.
 
 This folder is the package repository that `pkg` on the PicoCalc reads
 (`net set pkg_repo` can point it somewhere else). Every folder is one package.
@@ -26,12 +26,14 @@ pkg/
    needs: other-package
    data: saves.txt
    needs-fw: 1.2
+   remove: cron remove NAME
    ```
 
    - `run:` (optional): the program to compile when the package is installed. It becomes `/bin/pkg/NAME/NAME.cbc`, listed in `/bin/pkg/commands.txt`, so typing `NAME` runs it.
    - `needs:` (optional): packages to install first, separated by spaces.
    - `data:` (optional): files that belong to the user once installed (separated by spaces). An upgrade does not overwrite them and `pkg remove` leaves them. See [`calendar`](calendar/).
    - `needs-fw:` (optional): the oldest CalcIDE firmware it works with. Older firmware refuses to install it and says why.
+   - `remove:` (optional): a command that `pkg remove` runs before it deletes the package, to clean up after it: its cron jobs (`cron remove NAME` removes every job starting with NAME), files it made elsewhere, and so on. It runs from the shell, so it can be a script: `remove: sh /bin/pkg/NAME/cleanup.sh`.
    - A setting called `boot` (in its `settings.txt`) set to 1 makes the package's program run at power-on, like `calcfetch`.
 
    On the PicoCalc, `pkg new NAME` makes this folder for you, `pkg check NAME` checks it and compiles it, `pkg install /path/NAME` installs it, and `pkg publish /path/NAME` writes its index entry.
@@ -70,7 +72,7 @@ Besides a program, a package can bring:
   Values are saved in `/bin/settings/NAME.cfg` as `key value` lines. A C program reads that file itself (see [`mqtt`](mqtt/mqtt.c)); a script uses `setting NAME KEY`, which gives the default from `settings.txt` until the value is changed.
 - **Themes.** Every `NAME.theme` is copied to `/bin/themes`, and `theme NAME` (the `theme` package; say `needs: theme`) applies it. A theme is `key = colour` lines for the colour settings only: `fg`, `bg`, `editor_fg`, `editor_bg`, `status_fg`, `status_bg` and the `*_color` keys. See [`theme-ocean`](theme-ocean/).
 
-`pkg remove` deletes the package's commands and themes again (a package's settings file stays, in case it comes back).
+`pkg remove` runs the package's `remove:` command, then deletes its commands and themes again (a package's settings file stays, in case it comes back).
 
 ## On the PicoCalc
 

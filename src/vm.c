@@ -871,7 +871,7 @@ enum {
     SYS_GETPASS = 226,
     SYS_BLIT = 230, SYS_BLIT8, SYS_KEYDOWN, SYS_WIFISCAN, SYS_WIFIINFO, SYS_DNS,
     SYS_SYSTEM, SYS_EXECAFTER, SYS_CONFKEY, SYS_USBREAD, SYS_USBWRITE, SYS_LISTDIR, SYS_STATPATH,
-    SYS_SYSINFO, SYS_FILLTRI8, SYS_HLINE8, SYS_SHOW8,
+    SYS_SYSINFO, SYS_FILLTRI8, SYS_HLINE8, SYS_SHOW8, SYS_I2COPEN, SYS_I2CWRITE, SYS_I2CREAD, SYS_I2CCLOSE, SYS_ADCREAD,
     SYS_COUNT
 };
 
@@ -1573,6 +1573,16 @@ static int64_t vm_sys(VM *vm, int id, int32_t *a, int n)
         return 1;
     }
     case SYS_SHOW8: con_flush(); return show8(vm, a);
+    case SYS_I2COPEN:           /* i2c_open(khz): the pins in the settings (i2c_sda, i2c_scl) */
+        return hal_i2c_open(g_conf.i2c_sda, g_conf.i2c_scl, a[0] > 0 ? a[0] : g_conf.i2c_khz);
+    case SYS_I2CWRITE:
+        return hal_i2c_write(a[0], a[2] > 0 ? (const uint8_t *)vptr(vm, (uint32_t)a[1], (uint32_t)a[2]) : 0,
+                             a[2] > 0 ? a[2] : 0, a[3]);
+    case SYS_I2CREAD:
+        if (a[2] <= 0) return -1;
+        return hal_i2c_read(a[0], (uint8_t *)vptr(vm, (uint32_t)a[1], (uint32_t)a[2]), a[2]);
+    case SYS_I2CCLOSE: hal_i2c_close(); return 0;
+    case SYS_ADCREAD: return hal_adc_read(a[0]);   /* adc_read(28): 0..4095 */
     case SYS_TEXTCOLOR: con_set_fg(a[0]); return 0;
     case SYS_TEXTBG: con_set_bg(a[0]); return 0;
     case SYS_REFRESH: con_flush(); return 0;

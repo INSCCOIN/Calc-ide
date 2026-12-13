@@ -1,0 +1,5 @@
+version: 1.0
+desc: Slow oscilloscope (GP28) and 4-channel logic analyser on the GPIO pins
+run: scope.c
+needs: gfx
+needs-fw: 1.3

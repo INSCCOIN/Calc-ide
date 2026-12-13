@@ -1,0 +1,3 @@
+version: 1.0
+desc: Resistor colour codes, Ohm's law, LED resistor and voltage divider sums
+run: circuits.c

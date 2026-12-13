@@ -1,0 +1,4 @@
+version: 1.0
+desc: I2C thermometers, clock modules and small OLEDs; sensors.h library
+run: sensors.c
+needs-fw: 1.3

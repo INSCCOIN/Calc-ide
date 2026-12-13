@@ -1,0 +1,5 @@
+# label | key | type | default | help
+User name | user | text | pico | the name to log in with
+Password | pass | secret | | empty: a new random password each time ftp starts
+Port | port | int 1..65535 | 21 | 21 is the usual FTP port
+Read only | ro | bool | 0 | let the PC copy files off the card, but change nothing

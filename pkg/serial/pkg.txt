@@ -1,0 +1,3 @@
+version: 1.0
+desc: Serial terminal for an Arduino, GPS module or another board over UART
+run: serial.c

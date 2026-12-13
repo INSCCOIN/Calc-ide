@@ -1,0 +1,5 @@
+version: 1.0
+desc: Cellular automata in 3D: the Game of Life idea in a cube of cells (gfx3d)
+run: life3d.c
+needs: gfx3d
+needs-fw: 1.3

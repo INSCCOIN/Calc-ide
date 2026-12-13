@@ -8,6 +8,7 @@ Each folder pkg/NAME/ is one package. Its pkg.txt gives:
     needs: other-pkg     (optional: installed first)
     data: events.txt     (optional: files the user edits; kept on upgrade and remove)
     needs-fw: 1.2        (optional: the oldest CalcIDE firmware it works with)
+    remove: cron remove-tag x  (optional: a command run before it is removed)
 Every other file in the folder (and its subfolders) is part of the package.
 
     tools/make_pkg_index.py           write pkg/index.txt
@@ -72,6 +73,8 @@ def build():
             out.append(f"data: {meta['data']}")
         if meta.get("needs-fw"):
             out.append(f"needs-fw: {meta['needs-fw']}")
+        if meta.get("remove"):
+            out.append(f"remove: {meta['remove']}")
         out.append("")
     return "\n".join(out), errors
 

@@ -122,6 +122,11 @@ def main():
     report(r.returncode == 0, "1.2: prompt codes, boot packages, autoremove, publish, needs-fw, drawing built-ins, smooth 3D",
            (r.stdout + r.stderr).decode()[-3000:])
 
+    # 1.3: live error check and function list, remove hooks, I2C/ADC, the new packages (ftp over a real client)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v13_test.py")], capture_output=True, timeout=900)
+    report(r.returncode == 0, "1.3: editor live check and functions, cc -n, remove hooks, I2C/ADC, 16 new packages, ftp",
+           (r.stdout + r.stderr).decode()[-3000:])
+
     # 0.66: malloc, the Wi-Fi reserve, the code cache, update notes/older firmware, game, wifitool
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "v066_test.py")], capture_output=True, timeout=600)
     report(r.returncode == 0, "0.66: malloc, Wi-Fi reserve, code cache, update notes and older firmware, blit/keydown, game, wifitool",

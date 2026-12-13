@@ -189,6 +189,10 @@ Everything below is always declared, so `#include` lines are optional. The full 
 | `int uart_open(int port, int baud)`, `void uart_close(int port)` | port 0: GP0 TX, GP1 RX; port 1: GP4 TX, GP5 RX; closed automatically when the program ends |
 | `int uart_putc(int port, int c)`, `int uart_puts(int port, char *s)`, `int uart_write(int port, void *buf, int n)` | send |
 | `int uart_getc(int port)`, `int uart_read(int port, void *buf, int max)`, `int uart_available(int port)` | receive without waiting: `uart_getc` gives -1 when nothing has arrived |
+| `int i2c_open(int khz)`, `void i2c_close(void)` | the I2C bus on the pins in settings (`i2c_sda`, `i2c_scl`: GP4 and GP5 to start with); `khz` 0 = the setting (100). 1 if the pins can be used (1.3) |
+| `int i2c_write(int addr, void *buf, int n, int nostop)` | send n bytes to the part at addr (7-bit). `nostop` 1 keeps the bus for a read after it (a register address, then `i2c_read`). n = 0 only asks whether anything answers. Returns the bytes sent, or -1 when nothing answers (1.3) |
+| `int i2c_read(int addr, void *buf, int n)` | read n bytes; the count, or -1. `sensors.h` (the `sensors` package) has helpers for common parts (1.3) |
+| `int adc_read(int pin)` | the voltage on GP28 (the one free analog pin) as 0–4095 for 0–3.3 V; -1 for any other pin (1.3) |
 | `int pf_read(char *name, void *buf, int max)` | read a page-file object; returns its length, or -1 |
 | `int pf_write(char *name, void *buf, int len)` | write one (keep it rare: flash wears) |
 

@@ -46,8 +46,11 @@ If a word isn't a command or an alias, CalcIDE looks for a program with that nam
 | `cron` | List the scheduled commands, when each runs next, and how it went last time. |
 | `cron add every N[s\|m\|h] CMD` | Run CMD every N seconds (10 at least), minutes or hours. |
 | `cron add at HH:MM CMD` | Run CMD every day at that time (needs the clock: `date sync`). |
+| `cron remove WORD` | Remove every job whose command starts with WORD (for a package's `remove:` hook: `cron remove mypkg`). |
 | `cron remove N`, `cron run N`, `cron reload` | Remove job N, run it now, re-read `/bin/settings/cron.txt` after editing it. Jobs run while the shell prompt waits for a key. |
 | `cron edit` | The cron editor: Up/Down choose, `A` add, Enter edit, `D` delete, `R` run now, Esc quit. |
+| `i2c scan` | The I2C bus on the pins in settings (`i2c_sda`, `i2c_scl`; GP4/GP5 to start with): every address that answers, as a table. |
+| `i2c read ADDR [REG] [N]`, `i2c write ADDR BYTE...` | Read N bytes (from register REG), or write bytes, to the part at ADDR (`0x48`). |
 | `screenshot` | Save the screen as `/files/screenshots/shot-NNNN.bmp`. **Ctrl+F2** does the same anywhere. Text only: pixel graphics are not in it. |
 | `bootsel` | Reboot into the RP2350/RP2040 USB bootloader to flash a new `.uf2`. |
 
@@ -150,6 +153,7 @@ On the PC build, `calcide --image card.img` (or `CALCIDE_IMAGE=card.img`) uses a
 | `run pf:NAME [ARGS]` | Run a program stored in the page file, directly from flash. |
 | `NAME [ARGS]` | Run `NAME.cbc` from the current directory or `/bin`, or an installed package's command. |
 | `cc FILE.c -q` | Compile quietly: only errors and warnings are shown. |
+| `cc -n FILE.c` | Only check it: the errors, or `no errors`; nothing is written. |
 
 A program that ends with a non-zero code shows `[exit code N]`. With `set show_stats 1`, every program ends with a summary instead:
 
@@ -415,7 +419,7 @@ The keys are listed in the README under *Settings: settings.conf*. Some examples
 | `pkg installed` | What is installed; `^` marks a newer version. |
 | `pkg update [NAME]` | Replace old versions with new ones (your `data:` files are kept). `upgrade` is the same. |
 | `pkg refresh` | Fetch the package list again. |
-| `pkg remove [-y] NAME...`, `pkg purge NAME` | Remove packages and their commands; `purge` also removes their settings. |
+| `pkg remove [-y] NAME...`, `pkg purge NAME` | Remove packages and their commands; `purge` also removes their settings. A package's `remove:` command runs first. |
 | `pkg` | A summary (packages there are, installed, with updates), then the usage. |
 | `pkg outdated [-r]` | The installed packages with newer versions (`-r` fetches the list first). |
 | `pkg files NAME` | Every file an installed package put on the card, with sizes (and its headers in `/include`). |

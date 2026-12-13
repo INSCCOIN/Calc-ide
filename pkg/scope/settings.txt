@@ -1,0 +1,6 @@
+# label | key | type | default | help
+Logic 1 pin | d1 | int 0..28 | 2 | GPIO number of logic channel 1
+Logic 2 pin | d2 | int 0..28 | 3 | GPIO number of logic channel 2
+Logic 3 pin | d3 | int 0..28 | 20 | GPIO number of logic channel 3
+Logic 4 pin | d4 | int 0..28 | 21 | GPIO number of logic channel 4
+Pull | pull | choice none,up,down | down | what an unconnected logic pin reads

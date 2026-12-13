@@ -614,6 +614,19 @@ int c_cron(int argc, char **argv)
         con_printf("added %d: %s\n", njobs, j.cmd);
         return 0;
     }
+    if ((!strcmp(argv[1], "remove") || !strcmp(argv[1], "rm")) && argc == 3 && !isdigit((unsigned char)argv[2][0])) {
+        int k, n = 0;                   /* cron remove WORD: every job whose command starts with it */
+        size_t l = strlen(argv[2]);
+        for (k = njobs - 1; k >= 0; k--)
+            if (!strncmp(jobs[k].cmd, argv[2], l) && (jobs[k].cmd[l] == 0 || jobs[k].cmd[l] == ' ')) {
+                con_printf("removed: %s\n", jobs[k].cmd);
+                memmove(&jobs[k], &jobs[k + 1], (size_t)(njobs - k - 1) * sizeof jobs[0]);
+                njobs--;
+                n++;
+            }
+        if (!n) return 0;
+        return save() ? 0 : 1;
+    }
     if ((!strcmp(argv[1], "remove") || !strcmp(argv[1], "rm")) && argc == 3) {
         int k = atoi(argv[2]) - 1;
         if (k < 0 || k >= njobs) { con_puts("cron: no such number (cron list)\n"); return 1; }
@@ -644,7 +657,8 @@ int c_cron(int argc, char **argv)
     if (!strcmp(argv[1], "reload")) { cron_load(); con_printf("%d command%s\n", njobs, njobs == 1 ? "" : "s"); return 0; }
     con_puts("usage: cron [list] | cron edit | cron add every N[s|m|h] CMD | cron add at HH:MM CMD\n"
              "       cron add on boot|on wifi CMD | cron add on fail WORD CMD\n"
-             "       cron remove N | cron run N | cron log [N] | cron reload\n"
+             "       cron remove N | cron remove CMD (all of its jobs) | cron run N | cron log [N]\n"
+             "       cron reload\n"
              "  scheduled commands, in " CRON_FILE "\n");
     return 1;
 }

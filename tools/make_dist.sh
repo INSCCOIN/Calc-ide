@@ -4,15 +4,15 @@
 set -e
 cd "$(dirname "$0")/.."
 : "${PICO_SDK_PATH:?set PICO_SDK_PATH to your pico-sdk}"
-V=1.2
-NOTES="Faster drawing in the firmware (triangles, lines, only what changed), smooth 3D shading, calcfetch at power-on, time and battery in the prompt, pkg autoremove/publish, needs-fw. Updates 1.0 and 1.1 in place."
+V=1.3
+NOTES="The editor checks C as you type and underlines the error, F10 jumps to a function, packages can clean up when removed, I2C and analog input for programs, and 16 new packages. Updates 1.0-1.2 in place."
 # longer notes, shown by update before it downloads ("note" lines)
-MORE="- new built-ins fill_tri8 (depth, smooth shades), hline8 and show8 (sends only what changed): gfx, gfx3d and game.h use them
-- gfx3d: d3_smooth(1) for smooth (Gouraud) shading; S in the demo
-- calcfetch can run at power-on (settings, Package: calcfetch)
-- prompt: \$t time, \$d date, \$b battery, e.g. set prompt \"[\$t \$b] \$p\$g\"
-- pkg autoremove, pkg publish FOLDER, needs-fw: in pkg.txt
-- then pkg update: game, gfx and gfx3d 1.1 need this firmware"
+MORE="- editor: about a second after you stop typing, the first error is underlined and shown (settings: Live error check)
+- editor: F10 (Ctrl+U) lists the functions in the file; type to narrow, Enter goes there
+- cc -n FILE.c only checks; pkg.txt remove: runs a command when a package is removed; cron remove WORD
+- i2c scan / read / write, and i2c_open/write/read/close and adc_read(28) for programs (pins in settings)
+- new packages: calc, plot, forth, ftp, asm, json, 2048, delve, scope, serial, sensors, morse, wiki, circuits, sysmon, life3d
+- blocks 2.0 is drawn with game.h; then pkg update"
 mkdir -p dist
 build() {   # dir board
     cmake -S . -B "$1" -DPICO_BOARD="$2" -DCMAKE_BUILD_TYPE=Release >/dev/null

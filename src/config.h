@@ -51,6 +51,8 @@ typedef struct {
     int break_key;      /* BREAK_* */
     int show_stats;     /* statistics after every program */
     int auto_close;     /* editor: close brackets and quotes */
+    int i2c_sda, i2c_scl, i2c_khz;   /* pins and speed for i2c_open() */
+    int live_check;     /* editor: look for compile errors when you stop typing */
     int fmt_save;       /* editor: format C files when saving */
     int max_files;      /* editor: files open at once */
     int history_save;   /* keep command history on the SD card */

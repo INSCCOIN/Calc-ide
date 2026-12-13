@@ -115,7 +115,6 @@ def scenes(base):
         ("pkg-install", "cls\n" + repo + "pkg install bigclock\npkg installed\n", {}),
         ("bigclock", repo + "pkg install bigclock\ncls\nbigclock\n", {"CALCIDE_EOF_WAIT": "2500"}),
         ("pkg-installed", "cls\n" + repo + "pkg install units notes timer\ncls\npkg installed\npkg remove timer\nn\n", {}),
-        ("blocks", repo + "pkg install blocks\ncls\nblocks\n" + '\\x1b[D\\x1b[D\\x1b[D\\x1b[D \\x1b[C\\x1b[C\\x1b[C\\x1b[C \\x1b[A \\x1b[D\\x1b[D\\x1b[A \\x1b[C\\x1b[C \\x1b[D\\x1b[D\\x1b[D\\x1b[D\\x1b[A \\x1b[C\\x1b[C\\x1b[C\\x1b[A  \\x1b[D ', {"CALCIDE_EOF_WAIT": "1200"}),
         ("units", repo + "pkg install units\ncls\nunits\n2+3*4\n2^10\nx = 2*pi\nsqrt(x)\n5 km in mi\n72 f to c\n3 cup in ml\n(3+4)*2 ft in cm\n", {}),
         ("timer", repo + "pkg install timer\ncls\ntimer 5m\n", {"CALCIDE_EOF_WAIT": "2300"}),
         ("hexedit", repo + "pkg install hexedit\ncls\nhexedit /calcide/examples/hello.c\n/printf\n", {}),

@@ -63,6 +63,7 @@ typedef struct {
     int ndata;
     char local[VFS_PATH];      /* a folder to copy from instead of downloading */
     char fw[16];               /* needs-fw: the oldest firmware it works with */
+    char hook[96];             /* remove: a command run before it is removed */
 } Pkg;
 
 typedef struct { char name[32], ver[16]; int autoinst; } Inst;   /* autoinst: only there because another needed it */
@@ -140,6 +141,7 @@ static void meta(Pkg *cur, const char *k, char *v)
     if (!strcmp(k, "version")) snprintf(cur->version, sizeof cur->version, "%s", v);
     else if (!strcmp(k, "desc")) snprintf(cur->desc, sizeof cur->desc, "%s", v);
     else if (!strcmp(k, "needs-fw")) snprintf(cur->fw, sizeof cur->fw, "%s", v);
+    else if (!strcmp(k, "remove")) snprintf(cur->hook, sizeof cur->hook, "%s", v);
     else if (!strcmp(k, "run")) { if (valid_file(v)) snprintf(cur->run, sizeof cur->run, "%s", v); }
     else if (!strcmp(k, "data")) {
         for (w = strtok(v, " ,"); w; w = strtok(0, " ,"))
@@ -420,6 +422,7 @@ static int stage(const Pkg *p, const char *st)
             n += snprintf(m + n, sizeof m - (size_t)n, "\n");
         }
         if (p->fw[0]) n += snprintf(m + n, sizeof m - (size_t)n, "needs-fw: %s\n", p->fw);
+        if (p->hook[0]) n += snprintf(m + n, sizeof m - (size_t)n, "remove: %s\n", p->hook);
         snprintf(path, sizeof path, "%.150s/pkg.txt", st);
         vfs_save(path, m, n);
     }
@@ -534,6 +537,13 @@ static int remove_one(const char *name, int ask, int purge)
         key = con_getkey();
         con_printf("%c\n", key >= 32 && key < 127 ? key : ' ');
         if (key != 'y' && key != 'Y') { con_printf("kept %s\n", name); return 0; }
+    }
+    {                                            /* its clean-up step first */
+        Pkg lp;
+        if (read_local(path, &lp) && lp.hook[0]) {
+            con_printf("  running: %s\n", lp.hook);
+            shell_exec(lp.hook);
+        }
     }
     unlink_extras(name);
     if (!rm_tree(path)) { con_printf("pkg: cannot remove %s: %s\n", path, vfs_error()); return 1; }
@@ -815,6 +825,7 @@ static int publish(const char *arg)
         n += snprintf(blk + n, sizeof blk - (size_t)n, "\n");
     }
     if (p.fw[0]) n += snprintf(blk + n, sizeof blk - (size_t)n, "needs-fw: %s\n", p.fw);
+    if (p.hook[0]) n += snprintf(blk + n, sizeof blk - (size_t)n, "remove: %s\n", p.hook);
     old = find(p.name);
     if (old && !version_newer(p.version, old->version))
         con_printf("warning: the index already has %s %s; raise the version: line\n", p.name, old->version);

@@ -1,0 +1,4 @@
+# label | key | type | default | help
+Speed (words a minute) | wpm | int 5..40 | 15 | how fast the letters are sent
+Letter spacing (wpm) | fwpm | int 3..40 | 10 | slower gaps between letters help learning (Farnsworth)
+Tone | hz | int 300..1200 | 650 | the pitch of the beep

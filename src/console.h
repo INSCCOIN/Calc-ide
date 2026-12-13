@@ -50,7 +50,9 @@ int  con_getkey(void);              /* blocking, flushes first */
 int  con_inkey(void);               /* non-blocking, -1 if none */
 int  con_kbhit(void);
 void con_unget(int k);
-int  con_poll_break(void);          /* 1 if Ctrl+C / BREAK was pressed */
+int  con_poll_break(void);
+int  con_getkey_ms(int ms);          /* a key, or -1 after ms */
+void con_underline(int row, int x0, int x1, int colour);  /* row -1: none */          /* 1 if Ctrl+C / BREAK was pressed */
 void con_bell(void);
 
 /* for the web IDE (httpd.c): every byte written goes to con_tee too;

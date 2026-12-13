@@ -1,0 +1,5 @@
+version: 1.0
+desc: Graphs of y = f(x): up to four curves, zoom, pan and trace
+run: plot.c
+needs: gfx calc
+needs-fw: 1.3

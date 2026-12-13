@@ -207,6 +207,54 @@ static int c_beep(int argc, char **argv)
     return 0;
 }
 
+/* i2c scan | i2c read ADDR [REG] [N] | i2c write ADDR BYTE...: the
+ * sensor bus on the pins in the settings (i2c_sda, i2c_scl) */
+static int c_i2c(int argc, char **argv)
+{
+    uint8_t b[32];
+    int i, n, a, found = 0;
+    if (argc < 2) { con_puts("usage: i2c scan | i2c read ADDR [REG] [N] | i2c write ADDR BYTE...\n"); return 1; }
+    if (!hal_i2c_open(g_conf.i2c_sda, g_conf.i2c_scl, g_conf.i2c_khz)) {
+        con_printf("i2c: GP%d/GP%d can't be used (SDA must be GP0, 4, 8 ... 28, SCL the pin after)\n",
+                   g_conf.i2c_sda, g_conf.i2c_scl);
+        return 1;
+    }
+    if (!strcmp(argv[1], "scan")) {
+        con_printf("I2C on SDA GP%d, SCL GP%d, %d kHz\n    ", g_conf.i2c_sda, g_conf.i2c_scl, g_conf.i2c_khz);
+        for (i = 0; i < 16; i++) con_printf("%x  ", i);
+        for (a = 0; a < 128; a++) {
+            if (a % 16 == 0) con_printf("\n%02x: ", a);
+            if (a < 8 || a > 0x77) { con_puts("   "); continue; }
+            if (hal_i2c_write(a, b, 0, 0) >= 0) { con_printf("%02x ", a); found++; }
+            else con_puts("-- ");
+            if (con_poll_break()) break;
+        }
+        con_printf("\n%d device%s found\n", found, found == 1 ? "" : "s");
+        hal_i2c_close();
+        return 0;
+    }
+    if (argc < 3) { hal_i2c_close(); con_puts("i2c: which address? (like 0x48)\n"); return 1; }
+    a = (int)strtol(argv[2], 0, 0);
+    if (!strcmp(argv[1], "read")) {
+        n = argc > 4 ? atoi(argv[4]) : 1;
+        if (n < 1) n = 1;
+        if (n > 32) n = 32;
+        if (argc > 3) { b[0] = (uint8_t)strtol(argv[3], 0, 0); if (hal_i2c_write(a, b, 1, 1) < 0) goto none; }
+        if (hal_i2c_read(a, b, n) < 0) goto none;
+        for (i = 0; i < n; i++) con_printf("%02x%c", b[i], i % 16 == 15 || i == n - 1 ? '\n' : ' ');
+    } else if (!strcmp(argv[1], "write")) {
+        for (n = 0; n + 3 < argc && n < 32; n++) b[n] = (uint8_t)strtol(argv[n + 3], 0, 0);
+        if (hal_i2c_write(a, b, n, 0) < 0) goto none;
+        con_printf("wrote %d byte%s\n", n, n == 1 ? "" : "s");
+    } else { hal_i2c_close(); con_puts("i2c: scan, read or write\n"); return 1; }
+    hal_i2c_close();
+    return 0;
+none:
+    hal_i2c_close();
+    con_printf("i2c: nothing answers at 0x%02x\n", a);
+    return 1;
+}
+
 
 
 
@@ -942,6 +990,60 @@ static int cc_hook(const char *s, int n)
     return n;
 }
 
+/* shell_check: compile without output or messages; the first error's line,
+ * column, file and text. 0 = no errors. Used by the editor as you type. */
+static char *chk_msg, *chk_file;
+static int chk_cap, chk_line, chk_col, chk_fcap;
+static int chk_hook(const char *s, int n)
+{
+    const char *c1, *c2, *c3, *e;
+    if (chk_line || !strstr(s, "error")) return n;
+    c1 = memchr(s, ':', (size_t)n);
+    if (!c1 || atoi(c1 + 1) <= 0) {                 /* "cc: error: ..." with no place */
+        if (strstr(s, "errors\n") || strstr(s, "1 error\n")) return n;
+        chk_line = -1;
+        snprintf(chk_msg, (size_t)chk_cap, "%.*s", n, s);
+    } else {
+        int fl = (int)(c1 - s);
+        chk_line = atoi(c1 + 1);
+        c2 = strchr(c1 + 1, ':');
+        chk_col = c2 ? atoi(c2 + 1) : 0;
+        c3 = c2 ? strstr(c2, "error: ") : 0;
+        e = c3 ? c3 + 7 : s;
+        snprintf(chk_msg, (size_t)chk_cap, "%s", e);
+        if (fl >= chk_fcap) fl = chk_fcap - 1;
+        memcpy(chk_file, s, (size_t)fl);
+        chk_file[fl] = 0;
+    }
+    {
+        char *nl = strchr(chk_msg, '\n');
+        if (nl) *nl = 0;
+    }
+    return n;
+}
+
+int shell_check(const char *src, int *line, int *col, char *file, int fcap, char *msg, int cap)
+{
+    char *argv[4];
+    int rc;
+    argv[0] = "cc"; argv[1] = (char *)src; argv[2] = "-n"; argv[3] = 0;
+    chk_msg = msg; chk_cap = cap; chk_file = file; chk_fcap = fcap;
+    chk_line = chk_col = 0;
+    msg[0] = 0; file[0] = 0;
+    cc_out_hook = chk_hook;
+    clock_run();
+    rc = cc_compile(3, argv);
+    clock_idle();
+    cc_out_hook = 0;
+    *line = chk_line;
+    *col = chk_col;
+    if (rc != 0 && chk_line == 0) {             /* failed, but said nothing we understood */
+        snprintf(msg, (size_t)cap, "does not compile");
+        *line = -1;
+    }
+    return rc != 0;
+}
+
 int shell_compile_g;    /* 1: the next compile adds debug info (-g) */
 
 int shell_compile(const char *src, char *out, int *errline)
@@ -999,10 +1101,11 @@ static int c_cc(int argc, char **argv)
     int rc, i;
     uint32_t t0;
     char *av[MAXARGS + 1];
-    int has_o = 0;
+    int has_o = 0, check = 0;
     if (!need_sd("cc")) return 1;
-    if (argc < 2) { con_puts("usage: cc FILE.c [-o OUT.cbc] [-v] [-q]\n"); return 1; }
-    for (i = 1; i < argc; i++) if (!strcmp(argv[i], "-o")) has_o = 1;
+    if (argc < 2) { con_puts("usage: cc FILE.c [-o OUT.cbc] [-n] [-v] [-q]\n"); return 1; }
+    for (i = 1; i < argc; i++) if (!strcmp(argv[i], "-o") || !strcmp(argv[i], "-n")) has_o = 1;
+    for (i = 1; i < argc; i++) if (!strcmp(argv[i], "-n")) check = 1;
     if (!has_o) {
         char out[VFS_PATH];
         int line;
@@ -1011,13 +1114,19 @@ static int c_cc(int argc, char **argv)
         cc_quiet = 0;
         return rc;
     }
-    /* explicit options: hand them through */
+    /* explicit options: hand them through (-q is ours: errors only) */
     av[0] = "cc";
-    for (i = 1; i < argc && i < MAXARGS; i++) {
-        if (i == 1 || (i > 1 && !strcmp(argv[i - 1], "-o"))) {
-            if (!resolve("cc", argv[i], in)) return 1;
-            av[i] = strdup(in);
-        } else av[i] = strdup(argv[i]);
+    {
+        int n = 1;
+        cc_quiet = 0;
+        for (i = 1; i < argc && n < MAXARGS; i++) {
+            if (!strcmp(argv[i], "-q")) { cc_quiet = 1; continue; }
+            if (argv[i][0] != '-' || (i > 1 && !strcmp(argv[i - 1], "-o"))) {
+                if (!resolve("cc", argv[i], in)) { while (--n > 0) free(av[n]); return 1; }
+                av[n++] = strdup(in);
+            } else av[n++] = strdup(argv[i]);
+        }
+        i = n;
     }
     av[i] = 0;
     cc_out_hook = cc_hook;
@@ -1027,11 +1136,13 @@ static int c_cc(int argc, char **argv)
     clock_idle();
     cc_out_hook = 0;
     while (--i > 0) free(av[i]);
-    if (rc == 0) {
+    if (rc == 0 && !cc_quiet) {
         con_set_fg(8);
-        con_printf("compiled in %u ms\n", (unsigned)(hal_millis() - t0));
+        if (check) con_printf("no errors (checked in %u ms)\n", (unsigned)(hal_millis() - t0));
+        else con_printf("compiled in %u ms\n", (unsigned)(hal_millis() - t0));
         con_default_color();
     }
+    cc_quiet = 0;
     return rc;
 }
 
@@ -1265,6 +1376,7 @@ static const Cmd cmds[] = {
     {"clear", c_cls, "clear", "clear the screen"},
     {"cursor", c_cursor, "cursor [on|off|block|underline]", "show/hide the cursor, or its shape"},
     {"beep", c_beep, "beep [HZ] [MS]", "play a tone"},
+    {"i2c", c_i2c, "i2c scan | read ADDR [REG] [N] | write ADDR BYTE...", "talk to I2C parts on the pins in the settings"},
     {"mount", c_mount, "mount [IMAGE.img D: [ro]]", "mount the SD card, or a FAT image as a drive letter"},
     {"unmount", c_unmount, "unmount [D:]", "unmount an image drive, or the SD card (safe removal)"},
     {"umount", c_unmount, "umount [D:]", "same as unmount"},
@@ -1318,7 +1430,7 @@ static const Cmd cmds[] = {
     {"touch", c_touch, "touch FILE", "create an empty file"},
     {"edit", c_edit, "edit [FILE...]", "open the editor (several files open as tabs)"},
     {"ed", c_edit, "ed [FILE...]", "same as edit"},
-    {"cc", c_cc, "cc FILE.c [-o OUT] [-v]", "compile C to bytecode (.cbc)"},
+    {"cc", c_cc, "cc FILE.c [-o OUT] [-n] [-q] [-v]", "compile C to bytecode (.cbc); -n only checks it, -q quiet"},
     {"run", c_run, "run PROG [ARGS]", "run a .cbc (compiles a .c first)"},
     {"debug", c_debug_cmd, "debug PROG.c [ARGS]", "run a program a line at a time: step, breakpoints, variables"},
     {"pf", c_pf, "pf set|store|get|view|list|dump|free|wipe|format|tree|run", "the flash page file (768 KB)"},

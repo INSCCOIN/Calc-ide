@@ -4953,6 +4953,7 @@ void reset_globals(void)
     outname[0] = 0;
 }
 
+static int check_only;
 int main(int argc, char **argv)
 {
     char *volatile in = 0;
@@ -4967,10 +4968,12 @@ int main(int argc, char **argv)
     int seg;
     int pos;
     reset_globals();
+    check_only = 0;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { i++; out = argv[i]; }
         else if (strcmp(argv[i], "-v") == 0) verbose = 1;
         else if (strcmp(argv[i], "-g") == 0) dbg_info = 1;
+        else if (strcmp(argv[i], "-n") == 0) check_only = 1;
         else if (argv[i][0] == '-') usage();
         else in = argv[i];
     }
@@ -5091,6 +5094,7 @@ int main(int argc, char **argv)
     g_base_bss = base_bss;
 
     /* execution starts at 0: the jump into the initialiser chain */
+    if (check_only) return 0;               /* cc -n: only look for errors */
     if (!write_output(out, 0)) exit(1);
     if (verbose) {
         printf("cc: %s -> %s\n", in, out);

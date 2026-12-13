@@ -389,6 +389,16 @@ void con_place_cursor(int x, int y)
     if (y >= 0) mark(y);
 }
 
+/* one squiggle under part of a row (the editor's error mark); row -1 = none */
+static int ul_row = -1, ul_x0, ul_x1, ul_col;
+void con_underline(int row, int x0, int x1, int colour)
+{
+    if (row == ul_row && x0 == ul_x0 && x1 == ul_x1 && colour == ul_col) return;
+    if (ul_row >= 0) mark(ul_row);
+    ul_row = row; ul_x0 = x0; ul_x1 = x1; ul_col = colour;
+    if (row >= 0) mark(row);
+}
+
 void con_flush(void)
 {
     int r, crow, ccol;
@@ -404,6 +414,10 @@ void con_flush(void)
         if (!dirty[r]) continue;
         dirty[r] = 0;
         hal_draw_row(r, grid[r], cols, r == crow ? ccol : -1, g_conf.cursor_style);
+        if (r == ul_row && ul_x1 > ul_x0) {        /* a dotted line in the cell's bottom pixel row */
+            int cw = cols >= 64 ? 5 : 8, x;
+            for (x = ul_x0 * cw; x < ul_x1 * cw && x < 320; x += 2) hal_fill(x, r * 10 + 9, 1, 1, con_palette[ul_col & 15]);
+        }
     }
 }
 
@@ -562,4 +576,29 @@ int con_getkey(void)
 void con_bell(void)
 {
     if (!g_conf.mute) hal_tone(880, 60);
+}
+
+/* con_getkey, but -1 after ms milliseconds with no key */
+int con_getkey_ms(int ms)
+{
+    uint32_t t0 = hal_millis();
+    int k;
+    blink_phase = 1;
+    blink_t = hal_millis();
+    con_flush();
+    if (place_y >= 0 && hal_dump_screen) hal_dump_screen();
+    for (;;) {
+        k = con_inkey();
+        if (k >= 0) {
+            if (!blink_phase) { blink_phase = 1; con_flush(); }
+            return k;
+        }
+        if ((int)(hal_millis() - t0) >= ms) return -1;
+        if (hal_millis() - blink_t >= 500) {
+            blink_t = hal_millis();
+            blink_phase = !blink_phase;
+            con_flush();
+        }
+        hal_sleep_ms(5);
+    }
 }

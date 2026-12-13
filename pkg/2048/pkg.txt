@@ -1,0 +1,5 @@
+version: 1.0
+desc: Slide numbered tiles together to reach 2048 (game.h, animated)
+run: 2048.c
+needs: gfx
+needs-fw: 1.3

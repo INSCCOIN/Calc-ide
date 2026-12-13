@@ -1,0 +1,4 @@
+version: 1.0
+desc: A scientific and programmer's calculator with variables and history; calc.h evaluates expressions
+run: calc.c
+needs-fw: 1.3

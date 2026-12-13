@@ -6,6 +6,23 @@ into CalcIDE and renders the screen with the firmware's own fonts and
 palette, so it shows exactly what the PicoCalc's 320×320 screen shows. The web
 IDE pictures are taken in a real browser with Playwright.
 
+## New in 1.3
+
+The editor checks C as you type, and lists the functions in a file:
+
+| | |
+|:-:|:-:|
+| ![Live error check](editor-live.png)<br>The error's line is marked and the message shown (the word is also underlined on the PicoCalc) | ![Functions](editor-funcs.png)<br>F10: the functions in the file |
+
+New packages (the pixel pictures are the PC build's framebuffer, so they are 320×320):
+
+| | |
+|:-:|:-:|
+| ![2048](2048.png)<br>`2048` | ![blocks](blocks.png)<br>`blocks` 2.0, now on `game.h` |
+| ![delve](delve.png)<br>`delve`, a roguelike | ![life3d](life3d.png)<br>`life3d` |
+| ![scope](scope.png)<br>`scope` (the PC build's pretend signal on GP28) | ![sysmon](sysmon.png)<br>`sysmon` |
+| ![wiki](wiki.png)<br>`wiki` |  |
+
 ## New in 1.1
 
 | | |
@@ -99,7 +116,7 @@ Installed with `pkg install NAME`.
 
 | | |
 |:-:|:-:|
-| ![pkg installed](pkg-installed.png)<br>`pkg installed` and `pkg remove` | ![blocks](blocks.png)<br>`blocks` |
+| ![pkg installed](pkg-installed.png)<br>`pkg installed` and `pkg remove` |
 | ![units](units.png)<br>`units` (calc and convert in one) | ![db](db.png)<br>`db query` |
 | ![hexedit](hexedit.png)<br>`hexedit hello.c`, after `/printf` | ![mines](mines.png)<br>`mines` |
 | ![notes](notes.png)<br>`notes` | ![timer](timer.png)<br>`timer 5m` |

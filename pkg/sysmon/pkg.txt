@@ -1,0 +1,5 @@
+version: 1.0
+desc: Live graphs of free memory, CPU temperature and battery over time
+run: sysmon.c
+needs: gfx
+needs-fw: 1.3

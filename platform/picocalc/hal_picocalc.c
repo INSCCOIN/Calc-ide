@@ -368,17 +368,33 @@ int hal_set_cpu_mhz(int mhz)
     return 1;
 }
 
-float hal_temp_c(void)
+static void adc_ready(void)
 {
     static int inited;
-    uint32_t sum = 0;
-    int i;
-    float v;
     if (!inited) {
         adc_init();
         adc_set_temp_sensor_enabled(true);
         inited = 1;
     }
+}
+
+/* GP28 is the one ADC pin the PicoCalc leaves free (26/27 are sound, 29 is VSYS) */
+int hal_adc_read(int pin)
+{
+    static int set;
+    if (pin != 28) return -1;
+    adc_ready();
+    if (!set) { adc_gpio_init(28); set = 1; }
+    adc_select_input(2);
+    return (int)adc_read();
+}
+
+float hal_temp_c(void)
+{
+    uint32_t sum = 0;
+    int i;
+    float v;
+    adc_ready();
     adc_select_input(ADC_TEMPERATURE_CHANNEL_NUM);
     for (i = 0; i < 16; i++) sum += adc_read();
     v = (float)sum / 16.0f * 3.3f / 4096.0f;
@@ -939,4 +955,54 @@ int hal_uart_available(int port)
 {
     uart_inst_t *u = uart_of(port);
     return u && uart_is_readable(u) ? 1 : 0;
+}
+
+/* I2C0 for sensors: SDA on GP0/4/8/12/16/20/28, SCL on the pin after it */
+#include "hardware/i2c.h"
+static int i2c_sda = -1, i2c_scl = -1;
+
+int hal_i2c_open(int sda, int scl, int khz)
+{
+    if (sda < 0 || sda > 28 || sda % 4 != 0 || scl != sda + 1) return 0;
+    if (!hal_gpio_free(sda) || !hal_gpio_free(scl)) return 0;
+    if (khz < 10 || khz > 1000) khz = 100;
+    hal_i2c_close();
+    i2c_init(i2c0, (uint)khz * 1000u);
+    gpio_set_function((uint)sda, GPIO_FUNC_I2C);
+    gpio_set_function((uint)scl, GPIO_FUNC_I2C);
+    gpio_pull_up((uint)sda);
+    gpio_pull_up((uint)scl);
+    i2c_sda = sda;
+    i2c_scl = scl;
+    return 1;
+}
+
+void hal_i2c_close(void)
+{
+    if (i2c_sda < 0) return;
+    i2c_deinit(i2c0);
+    gpio_init((uint)i2c_sda);
+    gpio_init((uint)i2c_scl);
+    i2c_sda = i2c_scl = -1;
+}
+
+int hal_i2c_write(int addr, const uint8_t *b, int n, int nostop)
+{
+    int r;
+    if (i2c_sda < 0 || addr < 0 || addr > 127) return -1;
+    if (n == 0) {                       /* an address probe: read one byte */
+        uint8_t d;
+        r = i2c_read_timeout_us(i2c0, (uint8_t)addr, &d, 1, false, 5000);
+        return r == 1 ? 0 : -1;
+    }
+    r = i2c_write_timeout_us(i2c0, (uint8_t)addr, b, (size_t)n, nostop != 0, 5000 + (uint)n * 200u);
+    return r < 0 ? -1 : r;
+}
+
+int hal_i2c_read(int addr, uint8_t *b, int n)
+{
+    int r;
+    if (i2c_sda < 0 || addr < 0 || addr > 127 || n <= 0) return -1;
+    r = i2c_read_timeout_us(i2c0, (uint8_t)addr, b, (size_t)n, false, 5000 + (uint)n * 200u);
+    return r < 0 ? -1 : r;
 }

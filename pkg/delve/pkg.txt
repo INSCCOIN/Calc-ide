@@ -1,0 +1,5 @@
+version: 1.0
+desc: Roguelike: go down ten levels of a dungeon for the Heart Stone (game.h)
+run: delve.c
+needs: game
+needs-fw: 1.3

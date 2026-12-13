@@ -1,0 +1,6 @@
+# label | key | type | default | help
+Speed | baud | choice 300,1200,2400,4800,9600,19200,38400,57600,115200 | 9600 | must match the other board (Arduino: Serial.begin)
+Pins | port | choice 0,1 | 0 | 0: TX GP0, RX GP1.  1: TX GP4, RX GP5
+Enter sends | eol | choice cr,lf,crlf | lf | what the Enter key sends
+Local echo | echo | bool | 0 | show what you type (if the other end doesn't echo it)
+Show as | view | choice text,hex | text | hex shows every byte as two digits

@@ -1,6 +1,19 @@
 # CalcIDE package index - made by tools/make_pkg_index.py, do not edit
 # one block per package; pkg/NAME/ holds its files
 
+name: 2048
+version: 1.0
+desc: Slide numbered tiles together to reach 2048 (game.h, animated)
+files: 2048.c
+run: 2048.c
+needs: gfx
+needs-fw: 1.3
+
+name: asm
+version: 1.0
+desc: See the bytecode under each line of C: asm FILE.c shows how the compiler and VM
+files: asm.sh asmview.c
+
 name: basic
 version: 1.0
 desc: A line-numbered BASIC: basic, or basic GAME.bas
@@ -20,10 +33,12 @@ files: bigclock.c
 run: bigclock.c
 
 name: blocks
-version: 1.0
-desc: Falling blocks puzzle: fill rows to clear them
+version: 2.0
+desc: Falling blocks puzzle: fill rows to clear them (game.h, ghost and hold)
 files: blocks.c
 run: blocks.c
+needs: game
+needs-fw: 1.3
 
 name: browse
 version: 1.0
@@ -37,6 +52,13 @@ version: 1.0
 desc: a C prompt - type a line of C and it runs at once
 files: c.c
 run: c.c
+
+name: calc
+version: 1.0
+desc: A scientific and programmer's calculator with variables and history; calc.h eva
+files: calc.c calc.h
+run: calc.c
+needs-fw: 1.3
 
 name: calcfetch
 version: 1.1
@@ -57,6 +79,12 @@ version: 1.0
 desc: the compiler's own source, to compile the compiler on the PicoCalc (self-hostin
 files: cc.c ccport.h ops.h prelude.h
 
+name: circuits
+version: 1.0
+desc: Resistor colour codes, Ohm's law, LED resistor and voltage divider sums
+files: circuits.c
+run: circuits.c
+
 name: classic
 version: 1.0
 desc: everything 0.66 had built in: settings, fm, top, fmt, c, xfer, play, songs, the
@@ -68,6 +96,14 @@ version: 1.0
 desc: A tiny database: key/value stores and CSV tables, db query; db.h for C
 files: db.c db.h
 run: db.c
+
+name: delve
+version: 1.0
+desc: Roguelike: go down ten levels of a dungeon for the Heart Stone (game.h)
+files: delve.c
+run: delve.c
+needs: game
+needs-fw: 1.3
 
 name: examples
 version: 1.0
@@ -86,8 +122,21 @@ desc: tidy the indentation and spacing of C files
 files: fmt.c
 run: fmt.c
 
+name: forth
+version: 1.0
+desc: Forth to type into: words, loops, variables, create/does>, see, include FILE
+files: demo.fs forth.c
+run: forth.c
+
+name: ftp
+version: 1.0
+desc: FTP server: copy files to and from the SD card over Wi-Fi from a PC
+files: ftp.c settings.txt
+run: ftp.c
+needs-fw: 1.3
+
 name: game
-version: 1.1
+version: 1.2
 desc: game.h: sprites, tile maps, double buffering, held keys, sound effects (+ Starf
 files: game.h starfall.c
 run: starfall.c
@@ -121,6 +170,20 @@ desc: Look inside any file in hex and edit it: hexedit FILE
 files: hexedit.c
 run: hexedit.c
 
+name: json
+version: 1.0
+desc: json.h reads and writes JSON (paths like list[0].name); json FILE PATH looks in
+files: json.c json.h
+run: json.c
+
+name: life3d
+version: 1.0
+desc: Cellular automata in 3D: the Game of Life idea in a cube of cells (gfx3d)
+files: life3d.c
+run: life3d.c
+needs: gfx3d
+needs-fw: 1.3
+
 name: mail
 version: 1.0
 desc: Send email over SMTP: mail -s SUBJECT -f FILE MESSAGE (Wi-Fi)
@@ -138,6 +201,12 @@ version: 1.0
 desc: Find the hidden mines from the numbers around them
 files: mines.c
 run: mines.c
+
+name: morse
+version: 1.0
+desc: Type text and hear it as Morse code, or practise reading it by ear
+files: morse.c settings.txt
+run: morse.c
 
 name: mqtt
 version: 1.1
@@ -163,6 +232,14 @@ desc: play notes, .song files and .wav files; -o renders a song to .wav
 files: play.c
 run: play.c
 
+name: plot
+version: 1.0
+desc: Graphs of y = f(x): up to four curves, zoom, pan and trace
+files: plot.c
+run: plot.c
+needs: gfx calc
+needs-fw: 1.3
+
 name: rpn
 version: 1.0
 desc: A reverse Polish notation calculator
@@ -176,8 +253,29 @@ files: rss.c settings.txt
 run: rss.c
 needs: notify
 
+name: scope
+version: 1.0
+desc: Slow oscilloscope (GP28) and 4-channel logic analyser on the GPIO pins
+files: scope.c settings.txt
+run: scope.c
+needs: gfx
+needs-fw: 1.3
+
+name: sensors
+version: 1.0
+desc: I2C thermometers, clock modules and small OLEDs; sensors.h library
+files: sensors.c sensors.h
+run: sensors.c
+needs-fw: 1.3
+
+name: serial
+version: 1.0
+desc: Serial terminal for an Arduino, GPS module or another board over UART
+files: serial.c settings.txt
+run: serial.c
+
 name: settings
-version: 1.1
+version: 1.2
 desc: settings in sections: arrows change, H help, R/D reset, live colour preview
 files: settings.c
 run: settings.c
@@ -193,6 +291,14 @@ version: 1.0
 desc: 13 songs for play (pkg install play): play /bin/pkg/songs/canon.song
 files: beat.song canon.song caravan.song chiptune.song demo.song furelise.song lavalamp.song mandala.song ode.song shapes.song sunrise.song tangerine.song velvetfuzz.song
 needs: play
+
+name: sysmon
+version: 1.0
+desc: Live graphs of free memory, CPU temperature and battery over time
+files: sysmon.c
+run: sysmon.c
+needs: gfx
+needs-fw: 1.3
 
 name: theme
 version: 1.0
@@ -266,6 +372,12 @@ version: 1.0
 desc: Wi-Fi debugging: status, scan, signal meter and log, ping, DNS, ports, speed, d
 files: wifitool.c
 run: wifitool.c
+
+name: wiki
+version: 1.0
+desc: Linked notes: [[Page]] jumps to another note; search across them all
+files: wiki.c
+run: wiki.c
 
 name: worldclock
 version: 1.0

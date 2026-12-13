@@ -85,6 +85,12 @@ void hal_uart_close(int port);
 int  hal_uart_putc(int port, int c);
 int  hal_uart_getc(int port);           /* -1 if nothing waiting */
 int  hal_uart_available(int port);
+/* I2C for programs: the second I2C block (the keyboard has the other) */
+int  hal_i2c_open(int sda, int scl, int khz);   /* 1 ok, 0 bad pins */
+void hal_i2c_close(void);
+int  hal_i2c_write(int addr, const uint8_t *b, int n, int nostop);  /* bytes, or -1 (no answer) */
+int  hal_i2c_read(int addr, uint8_t *b, int n);                     /* bytes, or -1 */
+int  hal_adc_read(int pin);             /* 0..4095 (0..3.3 V) on GP28, or -1 */
 
 void hal_backlight(int level);
 void hal_kbdlight(int level);

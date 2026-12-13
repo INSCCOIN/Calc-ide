@@ -1,0 +1,4 @@
+version: 1.0
+desc: FTP server: copy files to and from the SD card over Wi-Fi from a PC
+run: ftp.c
+needs-fw: 1.3

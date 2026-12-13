@@ -1,4 +1,4 @@
-# CalcIDE 1.2
+# CalcIDE 1.3
 
 **A self-hosting C IDE for the ClockworkPi PicoCalc.** It boots into a DOS-style command line. From there you write, edit, compile and run C entirely on the PicoCalc, with no PC involved. Source, compiler and programs all live on the SD card.
 
@@ -25,6 +25,37 @@ Everything else is new: the Tiny-C compiler, the bytecode VM, the shell, the edi
 | ![Mandelbrot](docs/mandel.png)<br>A program (mandel.c) | ![Settings](docs/settings.png)<br>`settings` (a package) | ![Packages](docs/pkg.png)<br>`pkg` |
 
 More in **[the screenshot gallery](docs/SCREENSHOTS.md)**.
+
+## CalcIDE 1.3
+
+1.3 updates 1.0, 1.1 and 1.2 in place: run `update` (or flash the `.uf2`), then `pkg update`.
+
+- **The editor checks C as you type.** About a second after you stop typing, it compiles the file in the background (nothing is written). The first error's line number turns red, the word at the error gets a dotted red underline, and the status line shows the message while the cursor is on that line. An error in an included header shows as `file: message`. Turn it off with *Editor → Live error check* in `settings` (or `set live_check 0`).
+- **Jump to a function:** **F10** (or Ctrl+U) lists the functions in the file. Typing narrows the list, and Enter goes there.
+- **`cc -n FILE.c`** only checks a file and writes nothing. `cc FILE.c -o OUT.cbc -q` compiles quietly.
+- **Packages can clean up when they are removed.** A `remove:` line in `pkg.txt` is a command that `pkg remove` runs first, for example `remove: cron remove mypkg`. `cron remove WORD` removes every job whose command starts with WORD.
+- **I2C for sensors.** `i2c scan` lists every address that answers, and `i2c read`/`i2c write` talk to a part. Programs use `i2c_open`, `i2c_write`, `i2c_read` and `i2c_close`. The pins are settable (*System → I2C SDA/SCL pin*), GP4 and GP5 to start with; SDA can be GP0, 4, 8 ... 28 and SCL is the pin after it. `adc_read(28)` reads GP28, the one free analog pin (0-4095 for 0-3.3 V).
+- **New packages:**
+
+  | Package | What it is |
+  |---|---|
+  | `calc` | A scientific and programmer's calculator: history, variables, hex/binary/octal, bit operators, degrees or radians; `calc 2^10+1` answers on the command line |
+  | `plot` | Graphs y = f(x) (up to four at once) with zoom, pan and trace, drawn with `gfx` |
+  | `forth` | A small Forth: colon words, `if`/`do`/`begin` loops, `create ... does>`, `see`, `include`, words for the screen and sound |
+  | `ftp` | An FTP server for the SD card: FileZilla, Windows Explorer or the `ftp` command; one PC at a time, passive and active mode |
+  | `asm` | `asm FILE.c` shows the VM bytecode under each line of the C source |
+  | `json` | `json.h`, a JSON reader (paths like `list[1].name`) and writer, and a `json FILE [PATH]` command |
+  | `2048`, `blocks` 2.0, `delve` | Games on `game.h`: sliding number tiles, falling blocks (now with a landing outline and a hold piece) and a ten-level roguelike |
+  | `scope` | A slow oscilloscope on GP28 and a 4-channel logic analyser on the GPIO pins, with trigger, hold and CSV export |
+  | `serial` | A serial terminal for an Arduino, a GPS module or another board (UART on GP0/1 or GP4/5) |
+  | `sensors` | `sensors.h` for I2C thermometers (TMP102, LM75, MCP9808), clock modules (DS3231, DS1307) and small OLEDs (SSD1306, SH1106), and a `sensors` command that shows them live |
+  | `morse` | Type text and hear it as Morse code, or practise reading it by ear |
+  | `wiki` | Linked notes: `[[page]]` jumps to another note; search, backlinks and an index |
+  | `circuits` | Resistor colour codes (both ways, drawn), Ohm's law, LED resistor and voltage divider sums |
+  | `sysmon` | Live graphs of free memory, CPU temperature and battery, with an optional CSV log |
+  | `life3d` | Cellular automata in a 12x12x12 cube, drawn with `gfx3d` |
+
+  `game` 1.2 adds the symbols `()*^=,<>_%'[]&\|~#$@;"{}` to `g_text`.
 
 ## CalcIDE 1.2
 
@@ -146,13 +177,13 @@ Everything is in `dist/`:
 
 | File | For |
 |---|---|
-| `calcide-1.2-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi) |
-| `calcide-1.2-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), no networking |
-| `calcide-1.2-rp2040w.uf2` | PicoCalc with a **Raspberry Pi Pico W** (RP2040 + Wi-Fi) |
-| `calcide-1.2-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico** (RP2040), no networking |
-| `calcide-1.2-*.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
+| `calcide-1.3-rp2350w.uf2` | PicoCalc with a **Raspberry Pi Pico 2 W** (RP2350 + Wi-Fi) |
+| `calcide-1.3-rp2350.uf2` | PicoCalc with a **Raspberry Pi Pico 2** (RP2350), no networking |
+| `calcide-1.3-rp2040w.uf2` | PicoCalc with a **Raspberry Pi Pico W** (RP2040 + Wi-Fi) |
+| `calcide-1.3-rp2040.uf2` | PicoCalc with a **Raspberry Pi Pico** (RP2040), no networking |
+| `calcide-1.3-*.bin` | Plain firmware images, used by `update` (or `update file NAME.bin`) |
 | `latest.txt` | The newest version, with each file's size and SHA-256, read by `update` |
-| `calcide-1.2.zip` | Everything above, the source, the documentation, and `sdcard/` (the packages, for an SD card) |
+| `calcide-1.3.zip` | Everything above, the source, the documentation, and `sdcard/` (the packages, for an SD card) |
 
 Hold BOOTSEL on the Pico, plug in USB, and copy the `.uf2` onto the drive that appears. From a running CalcIDE, `bootsel` does the same without opening the case.
 
@@ -197,12 +228,13 @@ desc: what it does, in a line
 run: main.c          compiled to NAME.cbc at install: the NAME command
 needs: ui            installed first
 data: notes.txt      the user's files: kept on update
+remove: cron remove NAME   a command run by pkg remove, before the files go
 files: main.c ui.h   (in the repository's index only; a local folder copies everything)
 ```
 
 `.sh` files become commands too, `.h` files go to `/include`, `.theme` files to `/bin/themes`, and a `settings.txt` gives the package a page in `settings`. `tools/make_pkg_index.py` builds `pkg/index.txt`, which `pkg` reads from the repository named by `net set pkg_repo`.
 
-The packages in this repository: `basic`, `benchpkg`, `bigclock`, `blocks`, `browse`, `c`, `calcfetch`, `calendar`, `ccsrc` (the compiler's source, for self-hosting), `classic`, `db`, `examples`, `fm`, `fmt`, `game`, `gfx` (2D), `gfx3d` (3D), `ha`, `hexedit`, `mail`, `maze`, `mines`, `mqtt`, `notes`, `notify`, `play`, `rpn`, `rss`, `settings`, `snake`, `songs`, `theme` and `theme-forest`/`-ocean`/`-sunset`, `timer`, `toolbox`, `top`, `ui`, `units`, `unzip`, `weather`, `wifitool`, `worldclock`, `xfer` and `zip`.
+The packages in this repository: `2048`, `asm`, `basic`, `benchpkg`, `bigclock`, `blocks`, `browse`, `c`, `calc`, `calcfetch`, `calendar`, `ccsrc` (the compiler's source, for self-hosting), `circuits`, `classic`, `db`, `delve`, `examples`, `fm`, `fmt`, `forth`, `ftp`, `game`, `gfx` (2D), `gfx3d` (3D), `ha`, `hexedit`, `json`, `life3d`, `mail`, `maze`, `mines`, `morse`, `mqtt`, `notes`, `notify`, `play`, `plot`, `rpn`, `rss`, `scope`, `sensors`, `serial`, `settings`, `snake`, `songs`, `sysmon`, `theme` and `theme-forest`/`-ocean`/`-sunset`, `timer`, `toolbox`, `top`, `ui`, `units`, `unzip`, `weather`, `wifitool`, `wiki`, `worldclock`, `xfer` and `zip`.
 
 ## Quick start
 
@@ -259,11 +291,14 @@ There are 16 colours with the CGA/DOS palette, and the console understands ANSI 
 | Ctrl+D | duplicate line; Ctrl+K deletes the line |
 | Tab | indent to the next tab stop (spaces) |
 | `(` `[` `{` `"` `'` | with `auto_close` on, the closing half is inserted too; typing the closer steps over it, Backspace in an empty pair deletes both, and Enter between `{}` opens an indented block |
+| **F10** / Ctrl+U | the functions in the file: type to narrow the list, Enter goes there |
 | **F9** / Ctrl+B | compile; on an error the cursor jumps to the line |
 | **F5** / Ctrl+R | save, compile and run |
 | **F8** / Ctrl+L | format the C file (indentation and spacing, as `fmt`); with *Format on save* on, every save does it |
 | F1 | help |
 | Esc / Ctrl+Q | quit the editor (asks to save each modified file) |
+
+In a `.c` file the editor also checks the code about a second after you stop typing: the first error's line number turns red, the word at the error is underlined, and the status line shows the message while the cursor is on that line (*Live error check* in settings).
 
 Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: file name (with `*` if modified), line, column and free memory in KB. In split view rows 1–14 are the top file and row 15 its status line, rows 16–30 the bottom file and row 31 its status line; the active half's status line starts with `>`.
 
@@ -303,12 +338,14 @@ Rows 1–30 hold text, row 0 shows key hints, and row 31 is the status line: fil
 | `break_key` | both | the key that stops a program: `both` (Ctrl+C or Brk), `ctrlc`, `brk` or `esc` |
 | `show_stats` | 0 | after every program: instructions, time, heap and stack used, exit code |
 | `auto_close` | 1 | editor: close brackets and quotes as you type |
+| `live_check` | 1 | editor: when you stop typing in a `.c` file for a second, compile it and underline the first error |
 | `max_files` | 4 | editor: files open at once (1–8) |
 | `vm_mem_kb` | 0 | memory for programs; 0 = all free memory |
 | `vm_stack_kb` | 32 | program stack |
 | `wifi_reserve_kb` | 96 | Pico 2 W: kept free for Wi-Fi/HTTPS while Wi-Fi is on or the program has network calls |
 | `wifi_off_reserve_kb` | 16 | the same when Wi-Fi is off and the program has none |
 | `code_cache_kb` | 256 | flash for running programs in place, 0 = off (after a restart) |
+| `i2c_sda`, `i2c_scl`, `i2c_khz` | 4, 5, 100 | the I2C pins and speed for `i2c` and `i2c_open()` (SDA on GP0, 4, 8 ... 28; SCL the pin after) |
 | `history` | 32 | shell history lines (up to 200) |
 | `history_save` | 1 | keep the history in `/calcide/history.txt` (16 KB at most) |
 | `prompt` | `$p> ` | `$p` = current directory, `$g` = `>`, `$t` = time, `$d` = date, `$b` = battery, `$$` = `$` |
@@ -405,7 +442,7 @@ make && CALCIDE_ROOT=sdroot ./build-host/calcide
 make test
 ```
 
-This runs 48 checks:
+This runs 52 checks:
 
 - 15 C programs, each compiled by CalcIDE and run on the VM, with output compared against the same program built by the host gcc. They cover 64-bit arithmetic, `double` maths, variadic functions, `setjmp`, designated initializers, compound literals and stringizing.
 - 11 deliberate errors: runtime errors, and compile errors including the multi-error report.
@@ -418,6 +455,7 @@ This runs 48 checks:
 - Networking against local servers: `wget` (plain, chunked, redirects, HTTPS with a test CA) and sockets from C.
 - `pkg` against a local repository (dependencies, upgrades, unsafe file names, remove), `update` (checksums, sizes, notes, older and same versions), the clock against a fake NTP server, and every package in `pkg/` compiling.
 - Pipes and scripts, settings (and the `settings` package), cron, the debugger, `fmt` and the `c` prompt as packages, `malloc` under random use, the Wi-Fi reserve, the code cache, `blit`/`keydown`, and the `game`, `wifitool`, `mqtt`, `notify`, `ha`, `rss`, `units`, `db`, `zip`, `basic`, `browse` and `mail` packages.
+- 1.3: the editor's live error check (read back from the screen) and function list, `cc -n`, `remove:` hooks and `cron remove WORD`, the I2C and ADC built-ins against pretend parts, `ftp` against Python's FTP client (list, download, upload, folders, rename, active mode, a wrong password), and the new packages, including that the games and graphs draw.
 - 1.2: the prompt codes, packages run at power-on, `pkg autoremove`/`publish`/`needs-fw`, `fill_tri8`, `hline8` and `show8` (depth, shading, clipping, only what changed), and smooth shading in `gfx3d`.
 - 1.1: the clocks in `wifi status`, `pkg new`/`check`/`files`/`outdated` and the hints, `sysinfo()`, find and replace and split view in the editor, the settings app's arrows, help and resets, and the `gfx`, `gfx3d` and `calcfetch` packages (a 3D frame is checked for depth and lighting).
 

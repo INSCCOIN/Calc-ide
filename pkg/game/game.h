@@ -7,7 +7,7 @@
 //                            g_init(320, 320, 1) is full size (100 KB)
 //   g_clear(c)  g_pset(x, y, c)  g_get(x, y)  g_rect(x, y, w, h, c)
 //   g_box(x, y, w, h, c)     an outline        g_line(x0, y0, x1, y1, c)
-//   g_text(x, y, "SCORE 10", c)  3x5 letters (A-Z 0-9 and .:-!?/+)
+//   g_text(x, y, "SCORE 10", c)  3x5 letters (A-Z 0-9 and .:-!?/+()*^=,<>_%'[]&|~#$@;"{}\)
 //   g_show()                 send the changed part of the buffer to the screen:
 //                            only the pixels that differ from the last frame
 //   g_redraw()               send the whole buffer next time (after drawing
@@ -167,12 +167,13 @@ void g_line(int x0, int y0, int x1, int y1, int c)
 }
 
 // 3x5 letters: 15 bits a glyph, top row first
-static char *g__chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-!?/+ ";
-static int g__font[44] = {
+static char *g__chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-!?/+ ()*^=,<>_%'[]&|~#$@;\"{}\\";
+static int g__font[68] = {
     0x5BEF, 0x3AEB, 0x724F, 0x3B6B, 0x72CF, 0x12CF, 0x7B4F, 0x5BED, 0x7497, 0x7B24, 0x5AED, 0x7249, 0x5BFD,
     0x5B6B, 0x7B6F, 0x13EF, 0x4F6F, 0x5AEF, 0x79CF, 0x2497, 0x7B6D, 0x2B6D, 0x5FED, 0x5AAD, 0x24AD, 0x72A7,
     0x7B6F, 0x749A, 0x73E7, 0x79E7, 0x49ED, 0x79CF, 0x7BCF, 0x2527, 0x7BEF, 0x79EF, 0x2000, 0x0410, 0x01C0,
-    0x2092, 0x20A7, 0x12A4, 0x05D0, 0x0000
+    0x2092, 0x20A7, 0x12A4, 0x05D0, 0x0000,
+    0x224A, 0x2922, 0x0AA8, 0x002A, 0x0E38, 0x1400, 0x4454, 0x1511, 0x7000, 0x52A5, 0x0012, 0x324B, 0x6926, 0x6AAA, 0x2492, 0x00F0, 0x5F7D, 0x3C9E, 0x73EF, 0x1410, 0x002D, 0x6456, 0x3513, 0x4889
 };
 
 int g_text(int x, int y, char *s, int c)
@@ -182,7 +183,7 @@ int g_text(int x, int y, char *s, int c)
         int ch = toupper(s[i]), k;
         char *p = strchr(g__chars, ch);
         if (s[i] == '\n') { x = x0; y += 6; continue; }
-        k = p ? (int)(p - g__chars) : 43;
+        k = p && ch ? (int)(p - g__chars) : 43;
         for (r = 0; r < 5; r++)
             for (b = 0; b < 3; b++)
                 if ((g__font[k] >> (r * 3 + b)) & 1) g_pset(x + b, y + r, c);
